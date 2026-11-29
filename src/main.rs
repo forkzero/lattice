@@ -14,9 +14,9 @@ use lattice::{
     add_thesis, build_node_index, check_schema_version, compute_file_sha256, edit_node,
     export_html, export_narrative, find_drift, find_lattice_root, find_node_path, fix_issues,
     format_diff_markdown, format_entry_text, generate_plan, get_git_user, get_github_pages_url,
-    init_lattice, lattice_diff, lint_lattice, load_all_nodes, load_config, load_nodes_by_type,
-    refine_requirement, remove_edge, replace_edge, resolve_node, run_git_lines, split_csv,
-    verify_implementation,
+    init_lattice, lattice_diff, lint_lattice, load_all_nodes, load_config, load_node,
+    load_nodes_by_type, refine_requirement, remove_edge, replace_edge, resolve_node, run_git_lines,
+    split_csv, verify_implementation,
 };
 use serde_json::json;
 use std::env;
@@ -166,8 +166,16 @@ enum Commands {
         title: Option<String>,
 
         /// New body
-        #[arg(long)]
+        #[arg(long, conflicts_with = "body_file")]
         body: Option<String>,
+
+        /// Read new body from file (use - for stdin)
+        #[arg(long, conflicts_with = "body")]
+        body_file: Option<String>,
+
+        /// Replace text in body: --replace <old> <new>
+        #[arg(long, num_args = 2, value_names = ["OLD", "NEW"], conflicts_with_all = ["body", "body_file"])]
+        replace: Option<Vec<String>>,
 
         /// New status (draft, active, contested, deprecated, superseded)
         #[arg(long)]
@@ -197,6 +205,10 @@ enum Commands {
         #[arg(long)]
         test_command: Option<String>,
 
+        /// Validate input and show what would change without writing
+        #[arg(long)]
+        dry_run: bool,
+
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
         format: String,
@@ -222,6 +234,10 @@ enum Commands {
         /// Mark as wontfix with reason (will not implement)
         #[arg(long, conflicts_with_all = ["verified", "blocked", "deferred"])]
         wontfix: Option<String>,
+
+        /// Validate input and show what would change without writing
+        #[arg(long)]
+        dry_run: bool,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -285,6 +301,10 @@ enum Commands {
         /// Who requested this (overrides config/git; "none" to omit)
         #[arg(long)]
         requested_by: Option<String>,
+
+        /// Validate input and show what would be created without writing
+        #[arg(long)]
+        dry_run: bool,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -553,8 +573,12 @@ enum AddCommands {
         title: String,
 
         /// Requirement body/description
-        #[arg(long)]
-        body: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+
+        /// Read body from file (use - for stdin)
+        #[arg(long, conflicts_with = "body")]
+        body_file: Option<String>,
 
         /// Priority (P0, P1, P2)
         #[arg(long)]
@@ -588,6 +612,10 @@ enum AddCommands {
         #[arg(long)]
         requested_by: Option<String>,
 
+        /// Validate input and show what would be created without writing
+        #[arg(long)]
+        dry_run: bool,
+
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
         format: String,
@@ -604,8 +632,12 @@ enum AddCommands {
         title: String,
 
         /// Thesis body/description
-        #[arg(long)]
-        body: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+
+        /// Read body from file (use - for stdin)
+        #[arg(long, conflicts_with = "body")]
+        body_file: Option<String>,
 
         /// Category (value_prop, market, technical, risk, competitive)
         #[arg(long)]
@@ -631,6 +663,10 @@ enum AddCommands {
         #[arg(long)]
         requested_by: Option<String>,
 
+        /// Validate input and show what would be created without writing
+        #[arg(long)]
+        dry_run: bool,
+
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
         format: String,
@@ -647,8 +683,12 @@ enum AddCommands {
         title: String,
 
         /// Source body/description
-        #[arg(long)]
-        body: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+
+        /// Read body from file (use - for stdin)
+        #[arg(long, conflicts_with = "body")]
+        body_file: Option<String>,
 
         /// Source URL
         #[arg(long)]
@@ -673,6 +713,10 @@ enum AddCommands {
         /// Who requested this node (default: git user). Use "none" to omit.
         #[arg(long)]
         requested_by: Option<String>,
+
+        /// Validate input and show what would be created without writing
+        #[arg(long)]
+        dry_run: bool,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -714,8 +758,12 @@ enum AddCommands {
         title: String,
 
         /// Implementation body/description
-        #[arg(long)]
-        body: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+
+        /// Read body from file (use - for stdin)
+        #[arg(long, conflicts_with = "body")]
+        body_file: Option<String>,
 
         /// Programming language (e.g., rust, python)
         #[arg(long)]
@@ -745,6 +793,10 @@ enum AddCommands {
         #[arg(long)]
         requested_by: Option<String>,
 
+        /// Validate input and show what would be created without writing
+        #[arg(long)]
+        dry_run: bool,
+
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
         format: String,
@@ -761,8 +813,12 @@ enum AddCommands {
         title: String,
 
         /// Message body (the actual claim or talking point)
-        #[arg(long)]
-        body: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+
+        /// Read body from file (use - for stdin)
+        #[arg(long, conflicts_with = "body")]
+        body_file: Option<String>,
 
         /// Target persona (e.g., developer, investor, operator)
         #[arg(long)]
@@ -787,6 +843,10 @@ enum AddCommands {
         /// Who requested this node (default: git user). Use "none" to omit.
         #[arg(long)]
         requested_by: Option<String>,
+
+        /// Validate input and show what would be created without writing
+        #[arg(long)]
+        dry_run: bool,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -1073,6 +1133,82 @@ fn emit_created(format: &str, node_type: &str, id: &str, path: &std::path::Path)
     } else {
         println!("{}", format!("Created {}: {}", node_type, id).green());
         println!("{}", format!("File: {}", path.display()).dimmed());
+    }
+}
+
+/// Resolve body from --body or --body-file (use "-" for stdin).
+fn resolve_body(body: Option<String>, body_file: Option<String>) -> Option<String> {
+    if let Some(b) = body {
+        return Some(b);
+    }
+    if let Some(path) = body_file {
+        if path == "-" {
+            use std::io::Read;
+            let mut buf = String::new();
+            std::io::stdin()
+                .read_to_string(&mut buf)
+                .unwrap_or_else(|e| {
+                    eprintln!("{}", format!("Error reading stdin: {}", e).red());
+                    process::exit(1);
+                });
+            return Some(buf.trim_end().to_string());
+        }
+        match fs::read_to_string(&path) {
+            Ok(contents) => return Some(contents.trim_end().to_string()),
+            Err(e) => {
+                eprintln!(
+                    "{}",
+                    format!("Error reading body file '{}': {}", path, e).red()
+                );
+                process::exit(1);
+            }
+        }
+    }
+    None
+}
+
+/// Resolve body for add commands where body is required.
+fn require_body(body: Option<String>, body_file: Option<String>) -> String {
+    resolve_body(body, body_file).unwrap_or_else(|| {
+        eprintln!("{}", "Error: --body or --body-file is required".red());
+        process::exit(1);
+    })
+}
+
+fn emit_dry_run(format: &str, action: &str, node_type: &str, id: &str, fields: &serde_json::Value) {
+    if is_json(format) {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "dry_run": true,
+                "action": action,
+                "type": node_type,
+                "id": id,
+                "fields": fields,
+            }))
+            .unwrap()
+        );
+    } else {
+        println!(
+            "{}",
+            format!("Would {} {}: {}", action, node_type, id).yellow()
+        );
+        if let Some(obj) = fields.as_object() {
+            for (k, v) in obj {
+                match v {
+                    serde_json::Value::String(s) => {
+                        let display = if s.len() > 80 {
+                            format!("{}...", &s[..77])
+                        } else {
+                            s.clone()
+                        };
+                        println!("  {}: {}", k, display);
+                    }
+                    _ => println!("  {}: {}", k, v),
+                }
+            }
+        }
+        println!("{}", "(dry run — no files written)".dimmed());
     }
 }
 
@@ -2653,6 +2789,7 @@ fn run_command(command: Commands) {
                 id,
                 title,
                 body,
+                body_file,
                 priority,
                 category,
                 tags,
@@ -2661,15 +2798,33 @@ fn run_command(command: Commands) {
                 status,
                 created_by,
                 requested_by,
+                dry_run,
                 format,
             } => {
                 let root = get_lattice_root();
                 let config = load_config(&root);
+                let body = require_body(body, body_file);
                 let priority = parse_priority(&priority);
                 let status = parse_status(&status);
                 let created_by = created_by.unwrap_or_else(|| {
                     format!("agent:claude-{}", chrono::Utc::now().format("%Y-%m-%d"))
                 });
+
+                if dry_run {
+                    emit_dry_run(
+                        &format,
+                        "create",
+                        "requirement",
+                        &id,
+                        &json!({
+                            "title": title,
+                            "priority": format!("{:?}", priority),
+                            "category": category,
+                            "status": format!("{:?}", status),
+                        }),
+                    );
+                    return;
+                }
 
                 let options = AddRequirementOptions {
                     id: id.clone(),
@@ -2695,19 +2850,38 @@ fn run_command(command: Commands) {
                 id,
                 title,
                 body,
+                body_file,
                 category,
                 confidence,
                 supported_by,
                 status,
                 created_by,
                 requested_by,
+                dry_run,
                 format,
             } => {
                 let root = get_lattice_root();
                 let config = load_config(&root);
+                let body = require_body(body, body_file);
                 let category = parse_thesis_category(&category);
                 let status = parse_status(&status);
                 let created_by = created_by.unwrap_or_else(|| "unknown".to_string());
+
+                if dry_run {
+                    emit_dry_run(
+                        &format,
+                        "create",
+                        "thesis",
+                        &id,
+                        &json!({
+                            "title": title,
+                            "category": format!("{:?}", category),
+                            "confidence": confidence,
+                            "status": format!("{:?}", status),
+                        }),
+                    );
+                    return;
+                }
 
                 let options = AddThesisOptions {
                     id: id.clone(),
@@ -2731,19 +2905,37 @@ fn run_command(command: Commands) {
                 id,
                 title,
                 body,
+                body_file,
                 url,
                 citations,
                 reliability,
                 status,
                 created_by,
                 requested_by,
+                dry_run,
                 format,
             } => {
                 let root = get_lattice_root();
                 let config = load_config(&root);
+                let body = require_body(body, body_file);
                 let reliability = parse_reliability(&reliability);
                 let status = parse_status(&status);
                 let created_by = created_by.unwrap_or_else(|| "unknown".to_string());
+
+                if dry_run {
+                    emit_dry_run(
+                        &format,
+                        "create",
+                        "source",
+                        &id,
+                        &json!({
+                            "title": title,
+                            "reliability": format!("{:?}", reliability),
+                            "status": format!("{:?}", status),
+                        }),
+                    );
+                    return;
+                }
 
                 let options = AddSourceOptions {
                     id: id.clone(),
@@ -2767,6 +2959,7 @@ fn run_command(command: Commands) {
                 id,
                 title,
                 body,
+                body_file,
                 language,
                 files,
                 test_command,
@@ -2774,14 +2967,30 @@ fn run_command(command: Commands) {
                 status,
                 created_by,
                 requested_by,
+                dry_run,
                 format,
             } => {
                 let root = get_lattice_root();
                 let config = load_config(&root);
+                let body = require_body(body, body_file);
                 let status = parse_status(&status);
                 let created_by = created_by.unwrap_or_else(|| {
                     format!("agent:claude-{}", chrono::Utc::now().format("%Y-%m-%d"))
                 });
+
+                if dry_run {
+                    emit_dry_run(
+                        &format,
+                        "create",
+                        "implementation",
+                        &id,
+                        &json!({
+                            "title": title,
+                            "status": format!("{:?}", status),
+                        }),
+                    );
+                    return;
+                }
 
                 let options = AddImplementationOptions {
                     id: id.clone(),
@@ -2847,16 +3056,33 @@ fn run_command(command: Commands) {
                 id,
                 title,
                 body,
+                body_file,
                 persona,
                 channel,
                 grounded_in,
                 tags,
                 created_by,
                 requested_by,
+                dry_run,
                 format,
             } => {
                 let root = get_lattice_root();
                 let config = load_config(&root);
+                let body = require_body(body, body_file);
+
+                if dry_run {
+                    emit_dry_run(
+                        &format,
+                        "create",
+                        "message",
+                        &id,
+                        &json!({
+                            "title": title,
+                            "persona": persona,
+                        }),
+                    );
+                    return;
+                }
 
                 let options = AddMessageOptions {
                     id: id.clone(),
@@ -3092,6 +3318,7 @@ fn run_command(command: Commands) {
             blocked,
             deferred,
             wontfix,
+            dry_run,
             format,
         } => {
             let root = get_lattice_root();
@@ -3111,6 +3338,20 @@ fn run_command(command: Commands) {
                     "Must specify one of: --verified, --blocked, --deferred, --wontfix",
                 );
             };
+
+            if dry_run {
+                emit_dry_run(
+                    &format,
+                    "resolve",
+                    "requirement",
+                    &id,
+                    &json!({
+                        "resolution": format!("{:?}", resolution).to_lowercase(),
+                        "reason": reason,
+                    }),
+                );
+                return;
+            }
 
             let resolved_by = format!("agent:claude-{}", chrono::Utc::now().format("%Y-%m-%d"));
 
@@ -3152,6 +3393,8 @@ fn run_command(command: Commands) {
             id,
             title,
             body,
+            body_file,
+            replace,
             status,
             priority,
             confidence,
@@ -3159,6 +3402,7 @@ fn run_command(command: Commands) {
             category,
             files,
             test_command,
+            dry_run,
             format,
         } => {
             let root = get_lattice_root();
@@ -3166,6 +3410,67 @@ fn run_command(command: Commands) {
             let files = split_csv(files);
             let status = status.map(|s| parse_status(&s));
             let priority = priority.map(|p| parse_priority(&p));
+
+            let body = if let Some(ref parts) = replace {
+                let old_text = &parts[0];
+                let new_text = &parts[1];
+                let path = match find_node_path(&root, &id) {
+                    Ok(p) => p,
+                    Err(e) => emit_error(&format, "edit_error", &e.to_string()),
+                };
+                let node = match load_node(&path) {
+                    Ok(n) => n,
+                    Err(e) => emit_error(&format, "edit_error", &e.to_string()),
+                };
+                let current_body = node.body;
+                let count = current_body.matches(old_text.as_str()).count();
+                if count == 0 {
+                    emit_error(
+                        &format,
+                        "replace_error",
+                        &format!("'{}' not found in body of {}", old_text, id),
+                    );
+                } else if count > 1 {
+                    emit_error(
+                        &format,
+                        "replace_error",
+                        &format!(
+                            "'{}' occurs {} times in body of {} (must be unique)",
+                            old_text, count, id
+                        ),
+                    );
+                }
+                Some(current_body.replacen(old_text, new_text, 1))
+            } else {
+                resolve_body(body, body_file)
+            };
+
+            if dry_run {
+                let mut fields = serde_json::Map::new();
+                if let Some(ref t) = title {
+                    fields.insert("title".into(), json!(t));
+                }
+                if body.is_some() {
+                    fields.insert("body".into(), json!("(updated)"));
+                }
+                if let Some(ref s) = status {
+                    fields.insert("status".into(), json!(format!("{:?}", s)));
+                }
+                if let Some(ref p) = priority {
+                    fields.insert("priority".into(), json!(format!("{:?}", p)));
+                }
+                if let Some(c) = confidence {
+                    fields.insert("confidence".into(), json!(c));
+                }
+                emit_dry_run(
+                    &format,
+                    "edit",
+                    "node",
+                    &id,
+                    &serde_json::Value::Object(fields),
+                );
+                return;
+            }
 
             let options = EditNodeOptions {
                 node_id: id.clone(),
@@ -4589,6 +4894,7 @@ fn run_command(command: Commands) {
             proposed,
             implementation,
             requested_by,
+            dry_run,
             format,
         } => {
             let root = get_lattice_root();
@@ -4597,6 +4903,21 @@ fn run_command(command: Commands) {
                 Ok(g) => g,
                 Err(e) => emit_error(&format, "invalid_gap_type", &e),
             };
+
+            if dry_run {
+                emit_dry_run(
+                    &format,
+                    "create",
+                    "sub-requirement",
+                    &parent,
+                    &json!({
+                        "gap_type": format!("{:?}", gap),
+                        "title": title,
+                        "parent": parent,
+                    }),
+                );
+                return;
+            }
 
             let config = load_config(&root);
             let options = RefineOptions {
