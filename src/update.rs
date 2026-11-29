@@ -11,6 +11,7 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 
 const GITHUB_REPO: &str = "forkzero/lattice";
+const FORKZERO_LATEST_URL: &str = "https://forkzero.ai/lattice/latest.json";
 
 /// Compile-time target triple for the current platform.
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -129,6 +130,21 @@ struct ReleaseInfo {
     tag: String,
     version: Version,
     asset_names: Vec<String>,
+}
+
+/// Minimal response from forkzero.ai/lattice/latest.json.
+#[derive(serde::Deserialize)]
+struct LatestJson {
+    version: String,
+    #[allow(dead_code)]
+    tag: String,
+}
+
+/// Parse a latest.json response into a semver Version.
+fn parse_latest_json(body: &str) -> Option<Version> {
+    let info: LatestJson = serde_json::from_str(body).ok()?;
+    let v = info.version.strip_prefix('v').unwrap_or(&info.version);
+    Version::parse(v).ok()
 }
 
 /// Fetch the latest release from GitHub.
@@ -557,9 +573,9 @@ fn print_update_notice(current: &Version, latest: &Version) {
 /// non-TTY stderr, dev builds, and when HOME is unset. Caches the check
 /// result for 24 hours to avoid repeated network requests.
 pub fn maybe_notify_update(command_name: Option<&str>) {
-    // Skip for commands that handle updates themselves or use stdio protocol
+    // Skip for the update command itself (it handles version checks directly)
     if let Some(name) = command_name
-        && (name == "update" || name == "mcp")
+        && name == "update"
     {
         return;
     }
@@ -620,16 +636,7 @@ pub fn maybe_notify_update(command_name: Option<&str>) {
         Err(_) => return,
     };
 
-    // Build request with conditional ETag header if available
-    let url = format!(
-        "https://api.github.com/repos/{}/releases/latest",
-        GITHUB_REPO
-    );
-    let mut req = client.get(&url);
     let cached_etag = cached_state.as_ref().and_then(|s| s.etag.clone());
-    if let Some(ref etag) = cached_etag {
-        req = req.header("If-None-Match", etag.as_str());
-    }
 
     let mut new_state = UpdateCheckState {
         last_checked: now,
@@ -643,9 +650,21 @@ pub fn maybe_notify_update(command_name: Option<&str>) {
 
     let mut notify_version: Option<Version> = None;
 
-    match rt.block_on(async { req.send().await }) {
+    // Try forkzero.ai/lattice/latest.json first (enables install counting),
+    // fall back to GitHub API on any failure.
+    let forkzero_url = format!(
+        "{}?v={}&target={}",
+        FORKZERO_LATEST_URL, current, TARGET_TRIPLE
+    );
+    let mut req = client.get(&forkzero_url);
+    if let Some(ref etag) = cached_etag {
+        req = req.header("If-None-Match", etag.as_str());
+    }
+
+    let resolved = match rt.block_on(async { req.send().await }) {
         Ok(resp) if resp.status() == reqwest::StatusCode::NOT_MODIFIED => {
-            new_state.etag = cached_etag;
+            new_state.etag = cached_etag.clone();
+            true
         }
         Ok(resp) if resp.status().is_success() => {
             new_state.etag = resp
@@ -653,14 +672,50 @@ pub fn maybe_notify_update(command_name: Option<&str>) {
                 .get("etag")
                 .and_then(|v| v.to_str().ok())
                 .map(String::from);
-            if let Ok(ReleaseInfo {
-                version: latest, ..
-            }) = rt.block_on(parse_release_response(resp))
-            {
-                new_state.latest_version = latest.to_string();
+            if let Ok(body) = rt.block_on(resp.text()) {
+                if let Some(latest) = parse_latest_json(&body) {
+                    new_state.latest_version = latest.to_string();
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
             }
         }
-        _ => {}
+        _ => false,
+    };
+
+    // Fallback: GitHub releases API
+    if !resolved {
+        let gh_url = format!(
+            "https://api.github.com/repos/{}/releases/latest",
+            GITHUB_REPO
+        );
+        let mut gh_req = client.get(&gh_url);
+        if let Some(ref etag) = cached_etag {
+            gh_req = gh_req.header("If-None-Match", etag.as_str());
+        }
+
+        match rt.block_on(async { gh_req.send().await }) {
+            Ok(resp) if resp.status() == reqwest::StatusCode::NOT_MODIFIED => {
+                new_state.etag = cached_etag;
+            }
+            Ok(resp) if resp.status().is_success() => {
+                new_state.etag = resp
+                    .headers()
+                    .get("etag")
+                    .and_then(|v| v.to_str().ok())
+                    .map(String::from);
+                if let Ok(ReleaseInfo {
+                    version: latest, ..
+                }) = rt.block_on(parse_release_response(resp))
+                {
+                    new_state.latest_version = latest.to_string();
+                }
+            }
+            _ => {}
+        }
     }
 
     if let Ok(latest) = Version::parse(&new_state.latest_version)
@@ -819,6 +874,36 @@ abc123def456  lattice-0.1.7-aarch64-apple-darwin.tar.gz
         assert_eq!(loaded.latest_version, "0.2.0");
         assert!(loaded.next_check_at.is_some());
         assert_eq!(loaded.etag.as_deref(), Some("W/\"abc123\""));
+    }
+
+    #[test]
+    fn test_parse_latest_json_valid() {
+        let body = r#"{"version": "0.2.14", "tag": "v0.2.14"}"#;
+        let v = parse_latest_json(body).unwrap();
+        assert_eq!(v, Version::new(0, 2, 14));
+    }
+
+    #[test]
+    fn test_parse_latest_json_with_v_prefix() {
+        let body = r#"{"version": "v1.0.0", "tag": "v1.0.0"}"#;
+        let v = parse_latest_json(body).unwrap();
+        assert_eq!(v, Version::new(1, 0, 0));
+    }
+
+    #[test]
+    fn test_parse_latest_json_invalid_json() {
+        assert!(parse_latest_json("not json").is_none());
+    }
+
+    #[test]
+    fn test_parse_latest_json_missing_version() {
+        assert!(parse_latest_json(r#"{"tag": "v0.2.14"}"#).is_none());
+    }
+
+    #[test]
+    fn test_parse_latest_json_bad_semver() {
+        let body = r#"{"version": "abc", "tag": "abc"}"#;
+        assert!(parse_latest_json(body).is_none());
     }
 
     #[test]

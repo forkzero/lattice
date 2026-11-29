@@ -10,19 +10,18 @@ meta:
   language: yaml
   files:
   - path: .github/workflows/release.yml
-    sha256: fff7d0b6fe53fdc9bc8cc8d8f3673f9ecf3175f3c9ead724f19fb561dbc145a1
+    sha256: 383e5591264defcf7c90a282c0746ab729a6c3658dba88c0b2ccce637abbde32
   - path: install.sh
     sha256: 2a48b38b2b98d706dd095dc1effd79da88322c9a1c010fde3bcf49aaa9f15f18
   - path: README.md
     sha256: 6f9cc524e54626239f2762851b0cb4405162d7f09c58b7871bc67d3b22fdc1de
   - path: src/update.rs
-    sha256: 62864c3d7f0d631e71eee7dec6f38a1ad3929e1351b02c69743bbe405439df47
-  verified_at: 2026-11-21T14:58:23.300748+00:00
+    sha256: 9b429c4d911f8d99011f382b20aa8d1ac8afac0c491b3f4172e2f38ab66f5108
+  verified_at: 2026-11-29T19:29:41.283450+00:00
 edges:
   satisfies:
   - target: REQ-DIST-001
     version: 1.0.0
-    rationale: tests pass
   - target: REQ-DIST-002
     version: 1.0.0
     rationale: install.sh for curl-based installation
@@ -38,3 +37,5 @@ edges:
   - target: REQ-DIST-006
     version: 1.0.0
     rationale: Passive update notification with 24h cache after every command
+  - target: REQ-DIST-006-A
+    version: 1.0.0

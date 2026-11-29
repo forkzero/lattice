@@ -8,7 +8,7 @@ version: 1.0.0
 created_at: 2026-02-04T21:00:00.000000+00:00
 created_by: agent:claude-opus-4.5-2026-02-04
 meta:
-  verified_at: 2026-11-21T14:58:20.493628+00:00
+  verified_at: 2026-11-29T19:29:40.471291+00:00
 edges:
   satisfies:
   - target: REQ-CLI-003
@@ -21,6 +21,11 @@ edges:
     version: 1.0.0
     rationale: edit subcommand for modifying existing node fields with auto version bump
   - target: REQ-CORE-001
+    version: 1.0.0
+    rationale: tests pass
+  - target: REQ-CLI-030
+    version: 1.0.0
+  - target: REQ-CLI-031
     version: 1.0.0
     rationale: tests pass
   reveals_gap_in:

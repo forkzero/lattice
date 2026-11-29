@@ -10,16 +10,15 @@ requested_by: George Moon <george.moon@gmail.com>
 meta:
   files:
   - path: src/diff.rs
-    sha256: fbfc0f0c62ff8c68ecc5e7262c9b3ec01eddfd15481dce068d95df0c894a449b
+    sha256: c2dc04a6598933db3aa898f9c36fb12cfa3247b19cfc889c2eb56dd237f6f1a2
   - path: src/main.rs
-    sha256: d527d7e48ad96d8e2f01488e5441f81a868e2e10f76858f51004f8fd306f460a
+    sha256: e6b06185e945b5a896f8252574099c90a167006f840fe8646fc3e52de21bda9c
   - path: src/lib.rs
-    sha256: 7ae8befa902655837b902a9c886f06e340a493e0a86355007bd52a8c713757b0
+    sha256: e6af4434579ed9508fed8dab3411c6c266b9ea453dd082eef3efdd17b118f653
   - path: tests/diff_test.rs
     sha256: 44b067b9f45c49c4f53d4c415d99c20de95d5204b7d42b3f28c6f388148edb84
-  verified_at: 2026-11-21T14:58:21.916848+00:00
+  verified_at: 2026-11-29T19:27:55.598630+00:00
 edges:
   satisfies:
   - target: REQ-CLI-019
     version: 1.0.0
-    rationale: tests pass

@@ -1601,7 +1601,7 @@ dependencies = [
 
 [[package]]
 name = "lattice"
-version = "0.2.13"
+version = "0.2.14"
 dependencies = [
  "assert_cmd",
  "chrono",

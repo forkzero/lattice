@@ -1,0 +1,16 @@
+id: REQ-CLI-030
+type: requirement
+title: Body file input for add and edit commands
+body: All commands that accept --body also accept --body-file path (- for stdin). The edit command additionally supports --replace OLD NEW for surgical text replacement in node bodies. Issue 57.
+status: active
+version: 1.0.0
+created_at: 2026-11-29T19:29:20.843189+00:00
+created_by: agent:claude-2026-11-29
+requested_by: George Moon <george.moon@gmail.com>
+priority: P1
+category: CLI
+resolution:
+  status: verified
+  resolved_at: 2026-11-29T19:29:29.285836+00:00
+  resolved_by: agent:claude-2026-11-29
+edges: {}

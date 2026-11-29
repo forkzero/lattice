@@ -124,6 +124,43 @@ jobs:
               --repo ${{ github.repository }}
           done
 
+  # Publish latest.json to S3 (enables install counting via forkzero.ai)
+  deploy-latest-json:
+    name: Deploy latest.json
+    needs: publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate latest.json
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          TAG=${GITHUB_REF#refs/tags/}
+          cat > latest.json <<EOF
+          {"version": "${VERSION}", "tag": "${TAG}"}
+          EOF
+          # Validate it's valid JSON
+          python3 -c "import json; json.load(open('latest.json'))"
+
+      - name: Upload latest.json to S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          aws s3 cp latest.json s3://forkzero-lattice-prod/lattice/latest.json \
+            --content-type "application/json" \
+            --cache-control "max-age=300"
+
+      - name: Invalidate CloudFront cache for latest.json
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ secrets.CF_DISTRIBUTION_ID }} \
+            --paths "/lattice/latest.json"
+
   # Deploy documentation to GitHub Pages
   pages:
     name: Deploy to GitHub Pages
@@ -201,7 +238,7 @@ jobs:
   # Verify the published release works end-to-end via install script
   e2e-verify:
     name: E2E Verify Release
-    needs: [publish, deploy-install-script]
+    needs: [publish, deploy-install-script, deploy-latest-json]
     runs-on: ubuntu-latest
 
     steps:
@@ -213,7 +250,26 @@ jobs:
         env:
           VERSION: ${{ github.event.release.tag_name }}
 
-      - name: Verify unauthenticated version detection
+      - name: Verify latest.json matches release
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          TAG=${GITHUB_REF#refs/tags/}
+          echo "Expected version: ${VERSION}, tag: ${TAG}"
+          LATEST=$(curl -fsSL "https://forkzero.ai/lattice/latest.json" || true)
+          if [ -n "$LATEST" ]; then
+            echo "latest.json: ${LATEST}"
+            DETECTED=$(echo "$LATEST" | python3 -c "import sys,json; print(json.load(sys.stdin)['version'])")
+            if [ "$DETECTED" = "$VERSION" ]; then
+              echo "✓ latest.json version matches release"
+            else
+              echo "✗ latest.json version mismatch: got ${DETECTED}, expected ${VERSION}"
+              exit 1
+            fi
+          else
+            echo "Warning: could not fetch latest.json (CDN propagation may be in progress)"
+          fi
+
+      - name: Verify unauthenticated version detection (GitHub fallback)
         run: |
           DETECTED=$(curl -sSL "https://api.github.com/repos/${{ github.repository }}/releases/latest" 2>/dev/null | grep '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/' || true)
           if [ -n "$DETECTED" ]; then

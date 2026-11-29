@@ -20,4 +20,8 @@ category: DIST
 tags:
 - refinement
 - design_decision
+resolution:
+  status: verified
+  resolved_at: 2026-11-29T19:28:45.421053+00:00
+  resolved_by: agent:claude-2026-11-29
 edges: {}

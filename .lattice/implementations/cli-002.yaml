@@ -11,8 +11,8 @@ meta:
   language: rust
   files:
   - path: src/main.rs
-    sha256: d527d7e48ad96d8e2f01488e5441f81a868e2e10f76858f51004f8fd306f460a
-  verified_at: 2026-11-21T14:58:21.170115+00:00
+    sha256: e6b06185e945b5a896f8252574099c90a167006f840fe8646fc3e52de21bda9c
+  verified_at: 2026-11-29T19:27:54.908748+00:00
 edges:
   satisfies:
   - target: REQ-CLI-011
@@ -20,3 +20,5 @@ edges:
   - target: REQ-CLI-003
     version: 1.0.0
     rationale: tests pass
+  - target: REQ-CLI-002
+    version: 1.0.0

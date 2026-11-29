@@ -111,6 +111,8 @@ lattice get <id>                # Get a specific node with full details
 lattice list <type>             # List nodes (sources, theses, requirements, implementations, messages)
 lattice search -q <query>       # Search with filters (text, priority, resolution, tags)
 lattice edit <id> ...           # Edit a node (auto-bumps version)
+lattice edit <id> --body-file f # Read new body from file (- for stdin)
+lattice edit <id> --replace OLD NEW  # Replace unique text in body
 lattice resolve <id> --verified # Resolve a requirement
 lattice verify IMP... satisfies REQ...  # Record implementation satisfaction
 lattice refine <req-id> ...     # Create sub-requirement from discovered gap
