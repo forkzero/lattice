@@ -1,0 +1,23 @@
+id: REQ-DIST-006-A
+type: requirement
+title: Passive update check queries forkzero.ai/lattice/latest.json, falling back to GitHub
+body: |-
+  REQ-DIST-006 has the passive update check call the GitHub releases API, which gives no request counts, so forkzero.ai cannot count active installs (distinct machines checking per day). Issue #69. The check already runs at most once per 18-30h per machine and only at a terminal, so served from forkzero.ai it measures daily active installs; forkzero.ai's daily report (REQ-WEB-017 there) is ready to count requests with the lattice/<version> user agent.
+
+  ## Proposed Resolution
+
+  Every release publishes lattice/latest.json ({version, tag}) to the installer bucket, served at https://forkzero.ai/lattice/latest.json with a short cache; the release E2E verifies it matches the tag. The passive check fetches https://forkzero.ai/lattice/latest.json?v=<current>&target=<triple> with the lattice/<version> user agent, keeping the jittered interval, 5s timeout and ETag handling, and falls back to the GitHub releases API on any error, timeout or invalid JSON. lattice update keeps downloading from GitHub Releases. Decide whether lattice mcp runs the check silently in the background so MCP-only users are counted. Only the CLI version and platform triple are sent; document this in the README.
+
+  ---
+  _Gap type: design_decision_
+status: draft
+version: 1.0.0
+created_at: 2026-11-29T18:40:50.619015+00:00
+created_by: agent:claude-2026-11-29
+requested_by: George Moon <george.moon@gmail.com>
+priority: P2
+category: DIST
+tags:
+- refinement
+- design_decision
+edges: {}

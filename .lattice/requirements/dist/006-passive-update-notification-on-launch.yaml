@@ -21,3 +21,6 @@ edges:
   depends_on:
   - target: REQ-DIST-005
     version: 1.0.0
+  - target: REQ-DIST-006-A
+    version: 1.0.0
+    rationale: 'Refinement: design_decision'
