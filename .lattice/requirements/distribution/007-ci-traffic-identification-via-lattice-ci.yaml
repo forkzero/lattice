@@ -1,0 +1,19 @@
+id: REQ-DIST-007
+type: requirement
+title: CI traffic identification via lattice-ci/ user agent
+body: All HTTP requests from Lattice CI workflows to forkzero.ai must use a user-agent starting with lattice-ci/. The CLI sends lattice-ci/<version> when the CI environment variable is set; workflow curl/irm commands send lattice-ci/<workflow-name>. This enables forkzero.ai analytics to separate CI from real user traffic without time-based heuristics.
+status: active
+version: 1.0.0
+created_at: 2026-12-03T19:29:41.120264+00:00
+created_by: agent:claude-2026-12-03
+requested_by: George Moon <george.moon@gmail.com>
+priority: P1
+category: distribution
+tags:
+- analytics
+- ci
+resolution:
+  status: verified
+  resolved_at: 2026-12-03T19:29:44.147819+00:00
+  resolved_by: agent:claude-2026-12-03
+edges: {}

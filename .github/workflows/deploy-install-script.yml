@@ -20,7 +20,7 @@ jobs:
         run: |
           echo "Auditing bucket contents..."
           OBJECTS=$(aws s3api list-objects-v2 --bucket forkzero-lattice-prod --query 'Contents[].Key' --output text 2>/dev/null || echo "")
-          EXPECTED_FILES="lattice/install.sh lattice/install.ps1"
+          EXPECTED_FILES="lattice/install.sh lattice/install.ps1 lattice/latest.json"
           for key in $OBJECTS; do
             if echo "$EXPECTED_FILES" | grep -qw "$key"; then
               echo "  OK: $key"
@@ -54,7 +54,7 @@ jobs:
       - name: Verify deployment
         run: |
           sleep 10
-          curl -fsSL ${{ vars.INSTALL_URL }} -o /tmp/live-install.sh
+          curl -fsSL -A "lattice-ci/${GITHUB_WORKFLOW}" ${{ vars.INSTALL_URL }} -o /tmp/live-install.sh
           EXPECTED=$(sha256sum install.sh | awk '{print $1}')
           LIVE=$(sha256sum /tmp/live-install.sh | awk '{print $1}')
           echo "Expected: $EXPECTED"

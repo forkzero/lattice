@@ -19,7 +19,7 @@ jobs:
         run: echo "sha256=$(sha256sum install.sh | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
       - name: Fetch live install script
-        run: curl -fsSL ${{ vars.INSTALL_URL }} -o /tmp/live-install.sh
+        run: curl -fsSL -A "lattice-ci/${GITHUB_WORKFLOW}" ${{ vars.INSTALL_URL }} -o /tmp/live-install.sh
 
       - name: Compute live checksum
         id: live
@@ -48,7 +48,7 @@ jobs:
         run: |
           echo "Auditing bucket contents..."
           OBJECTS=$(aws s3api list-objects-v2 --bucket forkzero-lattice-prod --query 'Contents[].Key' --output text 2>/dev/null || echo "")
-          EXPECTED_FILES="lattice/install.sh lattice/install.ps1"
+          EXPECTED_FILES="lattice/install.sh lattice/install.ps1 lattice/latest.json"
           UNEXPECTED=""
           for key in $OBJECTS; do
             if echo "$EXPECTED_FILES" | grep -qw "$key"; then

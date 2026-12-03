@@ -10,32 +10,27 @@ meta:
   language: yaml
   files:
   - path: .github/workflows/release.yml
-    sha256: 383e5591264defcf7c90a282c0746ab729a6c3658dba88c0b2ccce637abbde32
+    sha256: 12f50d4491c90ebb943d96f00a99026d10f7849cab1a00333231d27a3227185c
   - path: install.sh
     sha256: 2a48b38b2b98d706dd095dc1effd79da88322c9a1c010fde3bcf49aaa9f15f18
   - path: README.md
     sha256: 6f9cc524e54626239f2762851b0cb4405162d7f09c58b7871bc67d3b22fdc1de
   - path: src/update.rs
-    sha256: 9b429c4d911f8d99011f382b20aa8d1ac8afac0c491b3f4172e2f38ab66f5108
-  verified_at: 2026-11-29T19:29:41.283450+00:00
+    sha256: 5e46f2692102f2d8e848ef7d1dec536d623e0e1cd945af94797a80567c85ccaa
+  verified_at: 2026-12-03T19:30:16.196301+00:00
 edges:
   satisfies:
   - target: REQ-DIST-001
     version: 1.0.0
   - target: REQ-DIST-002
     version: 1.0.0
-    rationale: install.sh for curl-based installation
   - target: REQ-DIST-003
     version: 1.0.0
-    rationale: Semantic version tagging triggers release workflow
   - target: REQ-DIST-004
     version: 1.0.0
-    rationale: README includes platform install instructions
   - target: REQ-DIST-005
     version: 1.0.0
-    rationale: Self-update command in src/update.rs with checksum verification
   - target: REQ-DIST-006
     version: 1.0.0
-    rationale: Passive update notification with 24h cache after every command
   - target: REQ-DIST-006-A
     version: 1.0.0

@@ -1,0 +1,24 @@
+id: IMP-DIST-002
+type: implementation
+title: CI user-agent identification across CLI and workflows
+body: format_user_agent() returns lattice-ci/<version> when CI env var is set; all forkzero.ai curl/irm calls in workflows include lattice-ci/ user-agent.
+status: active
+version: 1.0.0
+created_at: 2026-12-03T19:29:57.021227+00:00
+created_by: agent:claude-2026-12-03
+requested_by: George Moon <george.moon@gmail.com>
+meta:
+  files:
+  - path: src/update.rs
+    sha256: 5e46f2692102f2d8e848ef7d1dec536d623e0e1cd945af94797a80567c85ccaa
+  - path: .github/workflows/release.yml
+    sha256: 12f50d4491c90ebb943d96f00a99026d10f7849cab1a00333231d27a3227185c
+  - path: .github/workflows/verify-install.yml
+    sha256: 6a0571736c0fae1cae5035a50d9bdc8e65ff05f033cd90cb9471798e464c68bd
+  - path: .github/workflows/deploy-install-script.yml
+    sha256: d466cbb2743003164c59d7074c3dfa257e55824c564bd919197442073a0b562a
+  verified_at: 2026-12-03T19:30:00.466224+00:00
+edges:
+  satisfies:
+  - target: REQ-DIST-007
+    version: 1.0.0

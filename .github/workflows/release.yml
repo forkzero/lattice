@@ -246,7 +246,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install lattice via install script
-        run: curl -fsSL ${{ vars.INSTALL_URL }} | sh
+        run: curl -fsSL -A "lattice-ci/${GITHUB_WORKFLOW}" ${{ vars.INSTALL_URL }} | sh
         env:
           VERSION: ${{ github.event.release.tag_name }}
 
@@ -255,7 +255,7 @@ jobs:
           VERSION=${GITHUB_REF#refs/tags/v}
           TAG=${GITHUB_REF#refs/tags/}
           echo "Expected version: ${VERSION}, tag: ${TAG}"
-          LATEST=$(curl -fsSL "https://forkzero.ai/lattice/latest.json" || true)
+          LATEST=$(curl -fsSL -A "lattice-ci/${GITHUB_WORKFLOW}" "https://forkzero.ai/lattice/latest.json" || true)
           if [ -n "$LATEST" ]; then
             echo "latest.json: ${LATEST}"
             DETECTED=$(echo "$LATEST" | python3 -c "import sys,json; print(json.load(sys.stdin)['version'])")
@@ -297,7 +297,7 @@ jobs:
           INSTALL_URL: ${{ vars.INSTALL_URL }}
         run: |
           $url = $env:INSTALL_URL -replace 'install\.sh$','install.ps1'
-          irm $url | iex
+          irm -UserAgent "lattice-ci/$env:GITHUB_WORKFLOW" $url | iex
 
       - name: Add lattice to PATH
         shell: pwsh
