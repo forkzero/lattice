@@ -975,6 +975,73 @@ impl ServerHandler for LatticeServer {
     }
 }
 
+impl LatticeServer {
+    /// Call a tool directly by name and JSON arguments, bypassing the MCP transport.
+    /// Uses the same dispatch logic as the `call_tool` handler.
+    pub fn call_tool_direct(
+        &self,
+        name: &str,
+        arguments: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<serde_json::Value, String> {
+        match name {
+            "lattice_summary" => self.summary(),
+            "lattice_list" => {
+                let node_type = arguments
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Missing required parameter: type")?;
+                let status = arguments.get("status").and_then(|v| v.as_str());
+                self.list(node_type, status)
+            }
+            "lattice_get" => {
+                let id = arguments
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Missing required parameter: id")?;
+                self.get(id)
+            }
+            "lattice_drift" => self.drift(),
+            "lattice_resolve" => {
+                let id = arguments
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Missing required parameter: id")?;
+                let status = arguments
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Missing required parameter: status")?;
+                let reason = arguments.get("reason").and_then(|v| v.as_str());
+                self.resolve_req(id, status, reason)
+            }
+            "lattice_add_requirement" => {
+                let params: AddRequirementParams =
+                    serde_json::from_value(serde_json::to_value(&arguments).unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
+                self.add_req(params)
+            }
+            "lattice_add_implementation" => {
+                let params: AddImplementationParams =
+                    serde_json::from_value(serde_json::to_value(&arguments).unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
+                self.add_impl(params)
+            }
+            "lattice_refine" => {
+                let params: RefineParams =
+                    serde_json::from_value(serde_json::to_value(&arguments).unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
+                self.refine(params)
+            }
+            "lattice_search" => {
+                let params: McpSearchParams =
+                    serde_json::from_value(serde_json::to_value(&arguments).unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
+                self.search(params)
+            }
+            _ => Err(format!("Unknown tool: {}", name)),
+        }
+    }
+}
+
 /// Run the MCP server over stdio
 pub async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let server = LatticeServer::from_cwd()?;

@@ -15,9 +15,9 @@ meta:
   - path: src/main.rs
     sha256: e6b06185e945b5a896f8252574099c90a167006f840fe8646fc3e52de21bda9c
   - path: src/mcp.rs
-    sha256: bc67283af8b738e92b0dc201c485d9a45214cddb4a3f1e47abb052b7a80a0502
+    sha256: c1248fdce86a7e82c43a04ca90a506a755d9ea9fe9889b0baa842ecd0e02c0a3
   test_command: cargo test
-  verified_at: 2026-11-29T19:28:36.509278+00:00
+  verified_at: 2026-12-03T21:26:21.410007+00:00
 edges:
   satisfies:
   - target: REQ-API-007

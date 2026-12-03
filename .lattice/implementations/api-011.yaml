@@ -1,0 +1,20 @@
+id: IMP-API-011
+type: implementation
+title: MCP/CLI consistency integration tests
+body: Integration tests comparing CLI subprocess vs MCP call_tool_direct results. Tests add_requirement, add_implementation, resolve, and refine operations for YAML equivalence ignoring timestamps.
+status: active
+version: 1.0.0
+created_at: 2026-12-03T21:22:08.397036+00:00
+created_by: agent:claude-2026-12-03
+requested_by: George Moon <george.moon@gmail.com>
+meta:
+  files:
+  - path: tests/mcp_cli_consistency_test.rs
+    sha256: 3d16be5898a755cf3c3602bce0440485a2c9fd1bd09e30b95593312411068f1f
+  - path: src/mcp.rs
+    sha256: c1248fdce86a7e82c43a04ca90a506a755d9ea9fe9889b0baa842ecd0e02c0a3
+  verified_at: 2026-12-03T21:25:56.341685+00:00
+edges:
+  satisfies:
+  - target: REQ-API-011
+    version: 1.0.0

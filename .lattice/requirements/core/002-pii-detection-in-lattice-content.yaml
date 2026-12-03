@@ -1,0 +1,19 @@
+id: REQ-LINT-002
+type: requirement
+title: PII Detection in Lattice Content
+body: 'Lint rules that scan node titles and bodies for personally identifiable information: email addresses, account-number digit patterns near financial keywords, and git author email leaks. Configurable via pii_enabled and pii_allowlist in .lattice/config.yaml. Enabled by default.'
+status: active
+version: 1.0.0
+created_at: 2026-12-03T21:21:55.235291+00:00
+created_by: agent:claude-2026-12-03
+requested_by: George Moon <george.moon@gmail.com>
+priority: P1
+category: CORE
+resolution:
+  status: verified
+  resolved_at: 2026-12-03T21:22:19.621962+00:00
+  resolved_by: agent:claude-2026-12-03
+edges:
+  derives_from:
+  - target: REQ-LINT-001
+    version: 1.0.0

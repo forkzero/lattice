@@ -1,0 +1,19 @@
+id: REQ-API-011
+type: requirement
+title: MCP/CLI Consistency Tests
+body: Integration tests that exercise the same operations through both CLI and MCP interfaces, comparing the resulting YAML for structural equivalence. Covers add_requirement, add_implementation, resolve, and refine operations. Uses call_tool_direct for transport-free MCP testing.
+status: active
+version: 1.0.0
+created_at: 2026-12-03T21:21:55.933603+00:00
+created_by: agent:claude-2026-12-03
+requested_by: George Moon <george.moon@gmail.com>
+priority: P1
+category: API
+resolution:
+  status: verified
+  resolved_at: 2026-12-03T21:22:20.307271+00:00
+  resolved_by: agent:claude-2026-12-03
+edges:
+  derives_from:
+  - target: REQ-API-003
+    version: 2.0.0
