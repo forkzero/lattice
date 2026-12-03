@@ -103,9 +103,15 @@ fn current_version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("CARGO_PKG_VERSION is valid semver")
 }
 
+fn format_user_agent(in_ci: bool) -> String {
+    let prefix = if in_ci { "lattice-ci" } else { "lattice" };
+    format!("{}/{}", prefix, env!("CARGO_PKG_VERSION"))
+}
+
 fn build_client_with_timeout(timeout: std::time::Duration) -> Result<reqwest::Client, UpdateError> {
+    let in_ci = std::env::var_os("CI").is_some();
     Ok(reqwest::Client::builder()
-        .user_agent(format!("lattice/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format_user_agent(in_ci))
         .timeout(timeout)
         .build()?)
 }
@@ -569,9 +575,10 @@ fn print_update_notice(current: &Version, latest: &Version) {
 
 /// Print a one-line update notice to stderr if a newer version is available.
 ///
-/// Called after every command completes. Skips silently for `update`, `mcp`,
-/// non-TTY stderr, dev builds, and when HOME is unset. Caches the check
-/// result for 24 hours to avoid repeated network requests.
+/// Called after every command completes. Skips silently for `update`,
+/// dev builds, and when HOME is unset. MCP sessions run the check after
+/// the server exits (no stdio interference). Caches the check result
+/// for 18-30 hours to avoid repeated network requests.
 pub fn maybe_notify_update(command_name: Option<&str>) {
     // Skip for the update command itself (it handles version checks directly)
     if let Some(name) = command_name
@@ -928,6 +935,21 @@ abc123def456  lattice-0.1.7-aarch64-apple-darwin.tar.gz
         let contents = std::fs::read_to_string(config_dir.join("config.yaml")).unwrap();
         let config: serde_yaml::Value = serde_yaml::from_str(&contents).unwrap();
         assert!(!config.get("auto_update").unwrap().as_bool().unwrap());
+    }
+
+    #[test]
+    fn test_format_user_agent_ci() {
+        let ua = format_user_agent(true);
+        assert!(ua.starts_with("lattice-ci/"));
+        assert!(ua.contains(env!("CARGO_PKG_VERSION")));
+    }
+
+    #[test]
+    fn test_format_user_agent_non_ci() {
+        let ua = format_user_agent(false);
+        assert!(ua.starts_with("lattice/"));
+        assert!(!ua.starts_with("lattice-ci/"));
+        assert!(ua.contains(env!("CARGO_PKG_VERSION")));
     }
 
     #[test]
