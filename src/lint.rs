@@ -2,7 +2,7 @@
 //!
 //! Linked requirements: REQ-CORE-012
 
-use crate::storage::LATTICE_DIR;
+use crate::storage::{LATTICE_DIR, load_config};
 use crate::types::{LatticeNode, NodeType};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -157,6 +157,14 @@ pub fn lint_lattice(root: &Path) -> LintReport {
     if let Ok(index) = crate::graph::build_node_index(root) {
         check_edge_references(&index, &mut issues);
         check_orphan_nodes(&index, &mut issues);
+    }
+
+    // PII checks on node content
+    let config = load_config(root);
+    let pii_enabled = config.pii_enabled.unwrap_or(true);
+    if pii_enabled {
+        let allowlist: Vec<String> = config.pii_allowlist.unwrap_or_default();
+        check_pii(root, &allowlist, &mut issues);
     }
 
     // Check installed skill version
@@ -412,6 +420,194 @@ fn check_orphan_nodes(index: &crate::types::NodeIndex, issues: &mut Vec<LintIssu
             ),
             fixable: Fixable::No,
         });
+    }
+}
+
+/// Check all node bodies and titles for potential PII.
+fn check_pii(root: &Path, allowlist: &[String], issues: &mut Vec<LintIssue>) {
+    let git_emails = collect_git_emails(root);
+
+    let lattice_dir = root.join(LATTICE_DIR);
+    for entry in WalkDir::new(&lattice_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.path()
+                .extension()
+                .map(|ext| ext == "yaml" || ext == "yml")
+                .unwrap_or(false)
+        })
+    {
+        let path = entry.path();
+        if path
+            .file_name()
+            .map(|f| f == "config.yaml")
+            .unwrap_or(false)
+            && path.parent() == Some(&lattice_dir)
+        {
+            continue;
+        }
+
+        let node: LatticeNode = match std::fs::read_to_string(path)
+            .ok()
+            .and_then(|c| serde_yaml::from_str(&c).ok())
+        {
+            Some(n) => n,
+            None => continue,
+        };
+
+        let text = format!("{}\n{}", node.title, node.body);
+        for finding in scan_pii(&text, allowlist, &git_emails) {
+            issues.push(LintIssue {
+                file: path.to_path_buf(),
+                node_id: Some(node.id.clone()),
+                severity: LintSeverity::Warning,
+                message: format!("Possible PII: {}", finding),
+                fixable: Fixable::No,
+            });
+        }
+    }
+}
+
+/// Scan text for PII patterns, returning human-readable descriptions of matches.
+fn scan_pii(text: &str, allowlist: &[String], git_emails: &[String]) -> Vec<String> {
+    let mut findings = Vec::new();
+
+    // Email addresses (simple but effective pattern)
+    for word in text.split_whitespace() {
+        let clean = word.trim_matches(|c: char| {
+            !c.is_alphanumeric() && c != '@' && c != '.' && c != '+' && c != '-' && c != '_'
+        });
+        if is_email(clean)
+            && !is_git_ssh_url(clean)
+            && !is_placeholder_email(clean)
+            && !allowlist.iter().any(|a| a == clean)
+        {
+            findings.push(format!("email address '{}'", clean));
+        }
+    }
+
+    // Git author emails leaked into node content
+    let text_lower = text.to_lowercase();
+    for email in git_emails {
+        let email_lower = email.to_lowercase();
+        if text_lower.contains(&email_lower)
+            && !allowlist.iter().any(|a| a.eq_ignore_ascii_case(email))
+            && !findings
+                .iter()
+                .any(|f: &String| f.contains("git author") && f.contains(&email_lower))
+        {
+            findings.push(format!("git author email '{}'", email));
+        }
+    }
+
+    // Account-like digit patterns: 4+ digits near financial keywords
+    let account_keywords = [
+        "account",
+        "acct",
+        "routing",
+        "iban",
+        "card",
+        "chk",
+        "ssn",
+        "social security",
+    ];
+    for line in text.lines() {
+        let line_lower = line.to_lowercase();
+        if account_keywords.iter().any(|kw| line_lower.contains(kw)) {
+            for word in line.split_whitespace() {
+                let digits: String = word.chars().filter(|c| c.is_ascii_digit()).collect();
+                if digits.len() >= 4 && !allowlist.iter().any(|a| a == word) {
+                    findings.push(format!(
+                        "possible account number '{}' near financial keyword",
+                        mask_digits(word)
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+
+    findings
+}
+
+fn is_git_ssh_url(word: &str) -> bool {
+    word.contains("@") && word.contains(":") && (word.ends_with(".git") || word.contains(":/"))
+}
+
+fn is_placeholder_email(email: &str) -> bool {
+    let placeholder_domains = [
+        "example.com",
+        "example.org",
+        "example.net",
+        "test.com",
+        "email.com",
+        "localhost",
+        "noreply.github.com",
+    ];
+    if let Some(domain) = email.split('@').nth(1) {
+        let domain_lower = domain.to_lowercase();
+        return placeholder_domains.iter().any(|d| domain_lower == *d)
+            || domain_lower.ends_with(".example.com");
+    }
+    false
+}
+
+fn is_email(s: &str) -> bool {
+    let parts: Vec<&str> = s.splitn(2, '@').collect();
+    if parts.len() != 2 {
+        return false;
+    }
+    let local = parts[0];
+    let domain = parts[1];
+    !local.is_empty()
+        && domain.contains('.')
+        && domain.len() >= 3
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+}
+
+fn mask_digits(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let digit_count = chars.iter().filter(|c| c.is_ascii_digit()).count();
+    if digit_count <= 4 {
+        return s.to_string();
+    }
+    let mut masked = String::with_capacity(s.len());
+    let mut digits_seen = 0;
+    for c in &chars {
+        if c.is_ascii_digit() {
+            digits_seen += 1;
+            if digits_seen <= digit_count - 4 {
+                masked.push('*');
+            } else {
+                masked.push(*c);
+            }
+        } else {
+            masked.push(*c);
+        }
+    }
+    masked
+}
+
+fn collect_git_emails(root: &Path) -> Vec<String> {
+    let output = std::process::Command::new("git")
+        .args(["log", "--format=%ae", "--all"])
+        .current_dir(root)
+        .output()
+        .ok();
+    match output {
+        Some(out) if out.status.success() => {
+            let mut emails: Vec<String> = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|e| !e.is_empty() && !e.contains("noreply"))
+                .collect();
+            emails.sort();
+            emails.dedup();
+            emails
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -682,6 +878,89 @@ mod tests {
             !warnings.iter().any(|w| w.message.contains("orphan")),
             "Connected nodes should not be flagged as orphans"
         );
+    }
+
+    #[test]
+    fn test_scan_pii_detects_email() {
+        let findings = scan_pii("Contact admin@acmecorp.com for help", &[], &[]);
+        assert_eq!(findings.len(), 1);
+        assert!(findings[0].contains("admin@acmecorp.com"));
+    }
+
+    #[test]
+    fn test_scan_pii_ignores_allowlisted_email() {
+        let findings = scan_pii(
+            "Contact admin@acmecorp.com for help",
+            &["admin@acmecorp.com".to_string()],
+            &[],
+        );
+        assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn test_scan_pii_ignores_placeholder_emails() {
+        let findings = scan_pii("Send to user@example.com or test@test.com", &[], &[]);
+        assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn test_scan_pii_ignores_git_ssh_urls() {
+        let findings = scan_pii("Clone from git@github.com:owner/repo.git", &[], &[]);
+        assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn test_scan_pii_detects_account_number() {
+        let findings = scan_pii("Account number 123456789 is active", &[], &[]);
+        assert_eq!(findings.len(), 1);
+        assert!(findings[0].contains("account number"));
+    }
+
+    #[test]
+    fn test_scan_pii_no_false_positive_on_short_digits() {
+        let findings = scan_pii("Account has 3 items", &[], &[]);
+        assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn test_scan_pii_detects_git_email() {
+        let findings = scan_pii(
+            "Written by dev@company.io in a rush",
+            &[],
+            &["dev@company.io".to_string()],
+        );
+        assert!(findings.iter().any(|f| f.contains("git author")));
+    }
+
+    #[test]
+    fn test_scan_pii_no_findings_for_clean_text() {
+        let findings = scan_pii(
+            "This requirement defines the CLI interface for search operations",
+            &[],
+            &[],
+        );
+        assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn test_is_email_valid() {
+        assert!(is_email("user@example.com"));
+        assert!(is_email("first.last+tag@sub.domain.org"));
+    }
+
+    #[test]
+    fn test_is_email_invalid() {
+        assert!(!is_email("not-an-email"));
+        assert!(!is_email("@domain.com"));
+        assert!(!is_email("user@"));
+        assert!(!is_email("user@.com"));
+    }
+
+    #[test]
+    fn test_mask_digits() {
+        assert_eq!(mask_digits("123456789"), "*****6789");
+        assert_eq!(mask_digits("1234"), "1234");
+        assert_eq!(mask_digits("acct-12345"), "acct-*2345");
     }
 
     #[test]

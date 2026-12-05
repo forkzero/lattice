@@ -1,17 +1,21 @@
 id: IMP-LINT-002
 type: implementation
 title: Skill version lint check
-body: check_skill_version in lint.rs warns when installed SKILL.md lacks a version line, pointing users to lattice init --skill to refresh
+body: Skill version lint check in lint.rs. Part of the broader lint pipeline.
 status: active
-version: 1.0.0
+version: 1.0.2
 created_at: 2026-10-31T20:13:31.686852+00:00
 created_by: claude
 requested_by: George Moon <george.moon@gmail.com>
 meta:
   files:
   - path: src/lint.rs
+    sha256: 1b1867040026a5cabe8ea2c5bad8605dbeede70a2bf906a16f7a2e1379169a29
   test_command: cargo test
+  verified_at: 2026-12-03T21:25:25.314020+00:00
 edges:
   satisfies:
   - target: REQ-AGENT-011
+    version: 1.0.0
+  - target: REQ-LINT-001
     version: 1.0.0

@@ -128,6 +128,10 @@ pub struct LatticeConfig {
     pub freshness_threshold_hours: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pii_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pii_allowlist: Option<Vec<String>>,
 }
 
 /// The current schema version. Bump when .lattice/ format changes.
