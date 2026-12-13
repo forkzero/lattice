@@ -10,10 +10,10 @@ requested_by: George Moon <george.moon@gmail.com>
 meta:
   files:
   - path: tests/mcp_cli_consistency_test.rs
-    sha256: 613f4b8b8f82308bcbbf98dbdc706c4ff4c4ef8e169006003ba721e0783094da
+    sha256: e57cdd885fb9b1dfedc7f87dd7768bb1781283079a72852b21dd46e456a234af
   - path: src/mcp.rs
     sha256: 8b70a293ff74f6778dd432a36dd545191267a1311a27ae39c0212d536f5d302e
-  verified_at: 2026-12-13T18:29:45.383057871+00:00
+  verified_at: 2026-12-13T19:27:06.587540543+00:00
 edges:
   satisfies:
   - target: REQ-API-011

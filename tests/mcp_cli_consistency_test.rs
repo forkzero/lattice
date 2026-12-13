@@ -522,10 +522,25 @@ fn test_mcp_tools_cover_cli_catalog() {
         ("health", "logic is inline in main.rs; REQ-API-012-A"),
         ("assess", "logic is inline in main.rs; REQ-API-012-A"),
         ("freshness", "logic is inline in main.rs; REQ-API-012-A"),
+        (
+            "push",
+            "sends the lattice to a remote API with credentials; left to humans and CI",
+        ),
+        (
+            "capture show",
+            "capture list already returns every nomination field",
+        ),
+        (
+            "capture accept",
+            "a human materializes nominations (REQ-CAPTURE-005)",
+        ),
+        (
+            "capture reject",
+            "a human decides on nominations (REQ-CAPTURE-005)",
+        ),
+        ("capture gate", "pre-push hook step for humans"),
+        ("capture install-hooks", "project setup"),
     ];
-    // Capture accept/reject/gate/install-hooks stay CLI-only by design: a human
-    // materializes nominations (REQ-CAPTURE-005). Capture is also absent from the
-    // catalog itself (REQ-API-012-B), so it is not checked here yet.
 
     let output = Command::cargo_bin("lattice")
         .unwrap()
@@ -543,7 +558,7 @@ fn test_mcp_tools_cover_cli_catalog() {
         if NOT_EXPOSED.iter().any(|(n, _)| *n == name) {
             continue;
         }
-        let tool = format!("lattice_{}", name.replace(' ', "_"));
+        let tool = format!("lattice_{}", name.replace([' ', '-'], "_"));
         if !tools.contains(&tool) {
             missing.push(format!("{} (expected {})", name, tool));
         }

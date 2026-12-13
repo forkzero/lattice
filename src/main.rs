@@ -2084,6 +2084,134 @@ fn build_command_catalog() -> serde_json::Value {
                 "related_commands": ["list", "get", "summary"]
             },
             {
+                "name": "capture scan",
+                "description": "Find which requirements a code change touches, using implementation file bindings. Emits a nomination bundle for an agent to evaluate. Read-only.",
+                "parameters": [
+                    param("--staged", "bool", false, "Scan staged files (git diff --cached); for pre-commit hooks"),
+                    param("--since", "string", false, "Scan files changed since this git ref"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ tripped: bool, changed_files: [string], matches: [{ file, implementation, requirements }], requirements: [{ id, title, body }], instructions }",
+                "examples": [
+                    {"command": "lattice capture scan --staged --format json", "explanation": "Nomination bundle for the staged change"},
+                    {"command": "lattice capture scan --since main", "explanation": "Which requirements this branch touches"}
+                ],
+                "related_commands": ["capture add", "capture gate"]
+            },
+            {
+                "name": "capture add",
+                "description": "Stage a nomination (a proposed graph change) in the review inbox outside .lattice/. A human accepts or rejects it. Possible duplicates of existing nodes are flagged.",
+                "parameters": [
+                    param("--kind", "string", true, "new-requirement, reveals-gap-in, challenges, or validates"),
+                    param("--title", "string", true, "Short title"),
+                    param("--body", "string", true, "What changed and why the graph should reflect it"),
+                    param("--target", "string", false, "Target node (edge kinds), or derives-from thesis (new-requirement)"),
+                    param("--priority", "string", false, "Proposed priority for new-requirement: P0, P1, P2"),
+                    param("--category", "string", false, "Proposed category for new-requirement"),
+                    param("--rationale", "string", false, "Why this nomination exists"),
+                    param("--source", "string", false, "Provenance (e.g. pre-commit, a commit sha)"),
+                    param("--created-by", "string", false, "Author (default: agent:claude)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ id, kind, title, body, target?, possible_duplicates?, created_at, created_by }",
+                "examples": [
+                    {"command": "lattice capture add --kind reveals-gap-in --target REQ-API-004 --title \"MCP lacks edit\" --body \"...\"", "explanation": "Propose a gap edge for human review"}
+                ],
+                "related_commands": ["capture list", "capture accept", "capture scan"]
+            },
+            {
+                "name": "capture list",
+                "description": "List nominations waiting for human review.",
+                "parameters": [
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "[{ id, kind, title, body, target?, possible_duplicates? }]",
+                "examples": [
+                    {"command": "lattice capture list", "explanation": "Review the inbox"}
+                ],
+                "related_commands": ["capture show", "capture accept", "capture reject"]
+            },
+            {
+                "name": "capture show",
+                "description": "Show one nomination in full.",
+                "parameters": [
+                    param("id", "string", true, "Nomination ID (e.g. NOM-001)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ id, kind, title, body, target?, rationale?, source?, possible_duplicates? }",
+                "examples": [
+                    {"command": "lattice capture show NOM-001", "explanation": "Read a nomination before deciding"}
+                ],
+                "related_commands": ["capture accept", "capture reject"]
+            },
+            {
+                "name": "capture accept",
+                "description": "Human step: materialize a nomination into the graph and remove it from the inbox. new-requirement needs --id-assign; edge kinds need --from.",
+                "parameters": [
+                    param("id", "string", true, "Nomination ID (e.g. NOM-001)"),
+                    param("--id-assign", "string", false, "Requirement ID to create (new-requirement)"),
+                    param("--from", "string", false, "Node the edge goes from (edge kinds)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ accepted: nomination_id, result: string }",
+                "examples": [
+                    {"command": "lattice capture accept NOM-001 --from IMP-MCP-001", "explanation": "Record a proposed edge from the implementation"},
+                    {"command": "lattice capture accept NOM-002 --id-assign REQ-API-013", "explanation": "Create the proposed requirement"}
+                ],
+                "related_commands": ["capture reject", "capture list"]
+            },
+            {
+                "name": "capture reject",
+                "description": "Human step: drop a nomination from the inbox without changing the graph.",
+                "parameters": [
+                    param("id", "string", true, "Nomination ID (e.g. NOM-001)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ rejected: nomination_id }",
+                "examples": [
+                    {"command": "lattice capture reject NOM-003", "explanation": "Discard a nomination"}
+                ],
+                "related_commands": ["capture accept", "capture list"]
+            },
+            {
+                "name": "capture gate",
+                "description": "Pre-push review: surface unreviewed nominations and drift before code leaves the machine.",
+                "parameters": [
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ pending_nominations: integer, drift_items: integer }",
+                "examples": [
+                    {"command": "lattice capture gate", "explanation": "Run by the pre-push hook"}
+                ],
+                "related_commands": ["capture list", "drift"]
+            },
+            {
+                "name": "capture install-hooks",
+                "description": "Install git pre-commit and pre-push hooks that call capture scan and capture gate.",
+                "parameters": [
+                    param("--force", "bool", false, "Overwrite existing hooks not managed by lattice")
+                ],
+                "output_schema_hint": "text",
+                "examples": [
+                    {"command": "lattice capture install-hooks", "explanation": "Wire capture into this repository's git hooks"}
+                ],
+                "related_commands": ["capture scan", "capture gate"]
+            },
+            {
+                "name": "push",
+                "description": "Upload the lattice to a remote Lattice API (for example the hosted dashboard), with a semantic diff since the last push. Needs an API URL and key from flags, config, or LATTICE_API_URL and LATTICE_API_KEY.",
+                "parameters": [
+                    param("--api-url", "string", false, "API URL (overrides config and LATTICE_API_URL)"),
+                    param("--api-key", "string", false, "API key (overrides config and LATTICE_API_KEY)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ success, project_id, nodes_upserted, edges_replaced, git_sha, diff_entries? }",
+                "examples": [
+                    {"command": "lattice push", "explanation": "Sync the lattice to the configured remote"}
+                ],
+                "related_commands": ["diff", "export"]
+            },
+            {
                 "name": "export",
                 "description": "Export the lattice as a narrative document, JSON data, HTML page, or GitHub Pages site. Use to share lattice state with stakeholders or publish documentation.",
                 "parameters": [
@@ -2394,6 +2522,7 @@ fn handle_capture(cmd: CaptureCommands) {
         }
 
         CaptureCommands::Reject { id, format } => match remove_nomination(&root, &id) {
+            Ok(Some(n)) if format == "json" => println!("{}", json!({"rejected": n.id})),
             Ok(Some(n)) => println!("{} {}", "Rejected".yellow(), n.id.bold()),
             Ok(None) => emit_error(&format, "not_found", &format!("No nomination '{}'", id)),
             Err(e) => emit_error(&format, "inbox_error", &e),
@@ -5885,49 +6014,53 @@ mod tests {
 
     #[test]
     fn test_catalog_contains_all_commands() {
+        use clap::CommandFactory;
+
         let catalog = build_command_catalog();
-        let commands = catalog["commands"].as_array().unwrap();
-        let names: Vec<&str> = commands
+        let names: Vec<&str> = catalog["commands"]
+            .as_array()
+            .unwrap()
             .iter()
             .map(|c| c["name"].as_str().unwrap())
             .collect();
 
-        // All CLI subcommands must be in the catalog
-        for expected in &[
-            "init",
-            "list",
-            "get",
-            "search",
-            "add requirement",
-            "add thesis",
-            "add source",
-            "add implementation",
-            "add edge",
-            "add message",
-            "remove edge",
-            "replace edge",
-            "resolve",
-            "edit",
-            "verify",
-            "refine",
-            "diff",
-            "drift",
-            "lint",
-            "freshness",
-            "assess",
-            "health",
-            "summary",
-            "plan",
-            "export",
-            "update",
-            "help",
-        ] {
-            assert!(
-                names.contains(expected),
-                "Catalog missing command: {}",
-                expected
-            );
+        // Every leaf subcommand clap knows about, as "parent child" for groups
+        // (add, remove, replace, capture). Derived from the CLI definition so a
+        // new subcommand cannot be left out of the catalog (REQ-API-012-B).
+        let mut expected = Vec::new();
+        for cmd in Cli::command().get_subcommands() {
+            let children: Vec<_> = cmd.get_subcommands().collect();
+            if children.is_empty() {
+                expected.push(cmd.get_name().to_string());
+            } else {
+                for child in children {
+                    expected.push(format!("{} {}", cmd.get_name(), child.get_name()));
+                }
+            }
         }
+
+        // Commands deliberately absent from the catalog, with the reason.
+        const NOT_CATALOGED: &[(&str, &str)] = &[
+            (
+                "mcp",
+                "starts the MCP server; a client launches it, an agent never calls it",
+            ),
+            (
+                "prompt",
+                "prints the CLAUDE.md setup snippet; a one-time setup step",
+            ),
+            ("migrate", "one-time migration of pre-0.2.0 lattices"),
+        ];
+        let missing: Vec<_> = expected
+            .iter()
+            .filter(|e| !names.contains(&e.as_str()))
+            .filter(|e| !NOT_CATALOGED.iter().any(|(n, _)| n == e))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "Catalog missing commands: {:?}",
+            missing
+        );
     }
 
     #[test]

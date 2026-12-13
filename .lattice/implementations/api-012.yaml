@@ -3,7 +3,7 @@ type: implementation
 title: MCP tools for the lattice-first workflow (partial parity)
 body: 'Adds 13 MCP tools: add_source, add_thesis, add_message, add_edge, remove_edge, replace_edge, edit (with unique-match replace), verify, plan, lint, capture_scan, capture_add, capture_list (22 tools total). One dispatcher (call_tool_direct) now serves both the MCP handler and tests; the duplicated match in call_tool is removed. Logic shared with the CLI instead of copied: storage::replace_unique_in_body, capture::scan_files, capture::nominate, LintReport::to_json. capture accept and reject stay CLI-only so a human still materializes nominations (REQ-CAPTURE-005). test_mcp_tools_cover_cli_catalog fails when a catalog command has neither an MCP tool nor a listed reason. The parity tests found one real divergence: MCP add_thesis did not apply the CLI''s 0.8 confidence default. Not covered: health, assess, freshness (REQ-API-012-A) and capture in the command catalog (REQ-API-012-B).'
 status: active
-version: 1.0.0
+version: 1.0.1
 created_at: 2026-12-13T18:29:04.772260766+00:00
 created_by: agent:claude
 requested_by: Claude <noreply@anthropic.com>
@@ -18,12 +18,17 @@ meta:
     sha256: 1671c63741c6a5be1844989e6c589af8f1b13de3da9624aca70641d942527f45
   - path: src/lint.rs
     sha256: cbec1ad8865c375197e6934c043cdf76f30913b48c4dd8828e79a6cb6058f01b
+  - path: src/main.rs
+    sha256: 49aaa5578d2d1f611e4b13ee800d2718fefb1a64121ec9beed053c6e6007e0da
   - path: tests/mcp_cli_consistency_test.rs
-    sha256: 613f4b8b8f82308bcbbf98dbdc706c4ff4c4ef8e169006003ba721e0783094da
+    sha256: e57cdd885fb9b1dfedc7f87dd7768bb1781283079a72852b21dd46e456a234af
   test_command: cargo test --test mcp_cli_consistency_test && cargo test --lib mcp
-  verified_at: 2026-12-13T18:29:04.785820728+00:00
+  verified_at: 2026-12-13T19:27:06.601114380+00:00
 edges:
   satisfies:
   - target: REQ-API-012
     version: 1.0.0
-    rationale: 'tests pass; files: tests/mcp_cli_consistency_test.rs, src/mcp.rs'
+    rationale: tests pass
+  - target: REQ-API-012-B
+    version: 1.0.0
+    rationale: 'tests pass; files: src/main.rs'

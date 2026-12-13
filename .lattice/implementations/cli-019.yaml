@@ -12,12 +12,12 @@ meta:
   - path: src/diff.rs
     sha256: c2dc04a6598933db3aa898f9c36fb12cfa3247b19cfc889c2eb56dd237f6f1a2
   - path: src/main.rs
-    sha256: b9e8d0a5c3d4b5bb8c8459b97b766c4aa7a3715e8c6f026ed86d75ece7594750
+    sha256: 49aaa5578d2d1f611e4b13ee800d2718fefb1a64121ec9beed053c6e6007e0da
   - path: src/lib.rs
     sha256: e6af4434579ed9508fed8dab3411c6c266b9ea453dd082eef3efdd17b118f653
   - path: tests/diff_test.rs
     sha256: 44b067b9f45c49c4f53d4c415d99c20de95d5204b7d42b3f28c6f388148edb84
-  verified_at: 2026-12-13T18:29:45.437135080+00:00
+  verified_at: 2026-12-13T19:27:06.486571984+00:00
 edges:
   satisfies:
   - target: REQ-CLI-019
