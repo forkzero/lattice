@@ -120,6 +120,21 @@ fn build_client() -> Result<reqwest::Client, UpdateError> {
     build_client_with_timeout(std::time::Duration::from_secs(30))
 }
 
+async fn ping_update_analytics(from: &Version, to: &Version) -> Result<(), ()> {
+    let ua = format!("lattice-update/{}-to-{}", from, to);
+    let client = reqwest::Client::builder()
+        .user_agent(ua)
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .map_err(|_| ())?;
+    let url = format!(
+        "{}?from={}&to={}&arch={}",
+        FORKZERO_LATEST_URL, from, to, TARGET_TRIPLE
+    );
+    let _ = client.get(&url).send().await;
+    Ok(())
+}
+
 /// Check response status, returning RateLimited for 403.
 fn check_response(status: reqwest::StatusCode, fallback: UpdateError) -> Result<(), UpdateError> {
     if status == reqwest::StatusCode::FORBIDDEN {
@@ -356,6 +371,11 @@ pub async fn run_update(options: UpdateOptions) -> Result<UpdateResult, UpdateEr
 
     // Replace current binary
     self_replace::self_replace(&binary_path).map_err(|e| UpdateError::Replace(e.to_string()))?;
+
+    // Fire-and-forget analytics ping so we can count upgrades
+    let from_v = current.clone();
+    let to_v = release.version.clone();
+    let _ = ping_update_analytics(&from_v, &to_v).await;
 
     Ok(UpdateResult::Updated {
         from: current,

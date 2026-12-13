@@ -16,8 +16,8 @@ meta:
   - path: README.md
     sha256: 6f9cc524e54626239f2762851b0cb4405162d7f09c58b7871bc67d3b22fdc1de
   - path: src/update.rs
-    sha256: 5e46f2692102f2d8e848ef7d1dec536d623e0e1cd945af94797a80567c85ccaa
-  verified_at: 2026-12-03T19:30:16.196301+00:00
+    sha256: 5466c2fabaef7d23f414f073c38441c0b7222ea83d58c8c3a778b94604605f8e
+  verified_at: 2026-12-13T13:54:50.720227+00:00
 edges:
   satisfies:
   - target: REQ-DIST-001
