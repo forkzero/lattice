@@ -3,14 +3,21 @@
 //! Exposes lattice tools via the Model Context Protocol for LLM integration.
 //! Linked requirement: REQ-API-004
 
-use crate::graph::{build_node_index, find_drift};
+use crate::capture::{
+    Nomination, NominationKind, load_inbox, nominate, prefilter, scan_bundle, scan_files,
+};
+use crate::graph::{build_node_index, find_drift, generate_plan};
+use crate::lint::lint_lattice;
 use crate::search::SearchEngine;
 use crate::storage::{
-    AddImplementationOptions, AddRequirementOptions, GapType, RefineOptions, ResolveOptions,
-    add_implementation, add_requirement, find_lattice_root, get_git_user, load_config,
-    load_nodes_by_type, refine_requirement, resolve_node,
+    AddEdgeOptions, AddImplementationOptions, AddMessageOptions, AddRequirementOptions,
+    AddSourceOptions, AddThesisOptions, EditNodeOptions, GapType, RefineOptions, RemoveEdgeOptions,
+    ReplaceEdgeOptions, ResolveOptions, VerifyOptions, add_edge, add_implementation, add_message,
+    add_requirement, add_source, add_thesis, edit_node, find_lattice_root, get_git_user,
+    load_config, load_nodes_by_type, refine_requirement, remove_edge, replace_edge,
+    replace_unique_in_body, resolve_node, verify_implementation,
 };
-use crate::types::{Priority, Resolution, Status};
+use crate::types::{Priority, Resolution, Status, ThesisCategory};
 use rmcp::ServiceExt;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
@@ -19,6 +26,7 @@ use rmcp::model::{
 };
 use rmcp::service::{RequestContext, RoleServer};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -247,7 +255,7 @@ impl LatticeServer {
             }
         };
 
-        let resolved_by = format!("agent:mcp-{}", chrono::Utc::now().format("%Y-%m-%d"));
+        let resolved_by = mcp_author();
 
         let options = ResolveOptions {
             node_id: id.to_string(),
@@ -268,14 +276,9 @@ impl LatticeServer {
 
     /// Add a requirement
     fn add_req(&self, params: AddRequirementParams) -> Result<Value, String> {
-        let priority = match params.priority.to_uppercase().as_str() {
-            "P0" => Priority::P0,
-            "P1" => Priority::P1,
-            "P2" => Priority::P2,
-            _ => return Err(format!("Invalid priority: {}", params.priority)),
-        };
+        let priority = parse_priority(&params.priority)?;
 
-        let created_by = format!("agent:mcp-{}", chrono::Utc::now().format("%Y-%m-%d"));
+        let created_by = mcp_author();
 
         let options = AddRequirementOptions {
             id: params.id.clone(),
@@ -303,7 +306,7 @@ impl LatticeServer {
     /// Refine a requirement by creating a sub-requirement from a gap
     fn refine(&self, params: RefineParams) -> Result<Value, String> {
         let gap_type: GapType = params.gap_type.parse().map_err(|e: String| e)?;
-        let created_by = format!("agent:mcp-{}", chrono::Utc::now().format("%Y-%m-%d"));
+        let created_by = mcp_author();
 
         let options = RefineOptions {
             parent_id: params.parent.clone(),
@@ -447,7 +450,7 @@ impl LatticeServer {
 
     /// Add an implementation
     fn add_impl(&self, params: AddImplementationParams) -> Result<Value, String> {
-        let created_by = format!("agent:mcp-{}", chrono::Utc::now().format("%Y-%m-%d"));
+        let created_by = mcp_author();
 
         let options = AddImplementationOptions {
             id: params.id.clone(),
@@ -470,6 +473,242 @@ impl LatticeServer {
             "file": path.display().to_string()
         }))
     }
+
+    // --- REQ-API-012: tools for the rest of the lattice-first workflow ---
+
+    fn add_src(&self, p: AddSourceParams) -> Result<Value, String> {
+        let options = AddSourceOptions {
+            id: p.id.clone(),
+            title: p.title,
+            body: p.body,
+            url: p.url,
+            citations: p.citations,
+            reliability: parse_enum(
+                "reliability",
+                p.reliability.as_deref().unwrap_or("unverified"),
+            )?,
+            status: parse_status(p.status.as_deref())?,
+            created_by: mcp_author(),
+            requested_by: self.resolve_requested_by(),
+        };
+        let path = add_source(&self.root, options).map_err(|e| e.to_string())?;
+        Ok(written(&p.id, &path))
+    }
+
+    fn add_thx(&self, p: AddThesisParams) -> Result<Value, String> {
+        let category: ThesisCategory = parse_enum("category", &p.category)?;
+        let options = AddThesisOptions {
+            id: p.id.clone(),
+            title: p.title,
+            body: p.body,
+            category,
+            // Same default as `lattice add thesis --confidence`.
+            confidence: Some(p.confidence.unwrap_or(0.8)),
+            supported_by: p.supported_by,
+            status: parse_status(p.status.as_deref())?,
+            created_by: mcp_author(),
+            requested_by: self.resolve_requested_by(),
+        };
+        let path = add_thesis(&self.root, options).map_err(|e| e.to_string())?;
+        Ok(written(&p.id, &path))
+    }
+
+    fn add_msg(&self, p: AddMessageParams) -> Result<Value, String> {
+        let options = AddMessageOptions {
+            id: p.id.clone(),
+            title: p.title,
+            body: p.body,
+            persona: p.persona,
+            channel: p.channel,
+            grounded_in: p.grounded_in,
+            tags: p.tags,
+            status: parse_status(p.status.as_deref())?,
+            created_by: mcp_author(),
+            requested_by: self.resolve_requested_by(),
+        };
+        let path = add_message(&self.root, options).map_err(|e| e.to_string())?;
+        Ok(written(&p.id, &path))
+    }
+
+    fn add_edge_tool(&self, p: EdgeParams) -> Result<Value, String> {
+        let options = AddEdgeOptions {
+            from_id: p.from.clone(),
+            edge_type: p.edge_type.clone(),
+            to_id: p.to.clone(),
+            rationale: p.rationale,
+        };
+        let path = add_edge(&self.root, options).map_err(|e| e.to_string())?;
+        Ok(edge_written(&p.from, &p.edge_type, &p.to, &path))
+    }
+
+    fn remove_edge_tool(&self, p: EdgeParams) -> Result<Value, String> {
+        let options = RemoveEdgeOptions {
+            from_id: p.from.clone(),
+            edge_type: p.edge_type.clone(),
+            to_id: p.to.clone(),
+        };
+        let path = remove_edge(&self.root, options).map_err(|e| e.to_string())?;
+        Ok(edge_written(&p.from, &p.edge_type, &p.to, &path))
+    }
+
+    fn replace_edge_tool(&self, p: ReplaceEdgeParams) -> Result<Value, String> {
+        let options = ReplaceEdgeOptions {
+            from_id: p.from.clone(),
+            edge_type: p.edge_type.clone(),
+            old_to_id: p.old_to,
+            new_to_id: p.new_to.clone(),
+            rationale: p.rationale,
+        };
+        let path = replace_edge(&self.root, options).map_err(|e| e.to_string())?;
+        Ok(edge_written(&p.from, &p.edge_type, &p.new_to, &path))
+    }
+
+    fn edit(&self, p: EditParams) -> Result<Value, String> {
+        let body = match (p.body, p.replace) {
+            (Some(_), Some(_)) => return Err("Pass either body or replace, not both".to_string()),
+            (None, Some(r)) => Some(
+                replace_unique_in_body(&self.root, &p.id, &r.old, &r.new)
+                    .map_err(|e| e.to_string())?,
+            ),
+            (body, None) => body,
+        };
+        let options = EditNodeOptions {
+            node_id: p.id.clone(),
+            title: p.title,
+            body,
+            status: p
+                .status
+                .as_deref()
+                .map(|s| parse_status(Some(s)))
+                .transpose()?,
+            priority: p.priority.as_deref().map(parse_priority).transpose()?,
+            confidence: p.confidence,
+            tags: p.tags,
+            category: p.category,
+            files: p.files,
+            test_command: p.test_command,
+        };
+        let path = edit_node(&self.root, options).map_err(|e| e.to_string())?;
+        Ok(written(&p.id, &path))
+    }
+
+    fn verify(&self, p: VerifyParams) -> Result<Value, String> {
+        let options = VerifyOptions {
+            implementation_id: p.implementation.clone(),
+            requirement_id: p.requirement.clone(),
+            tests_pass: p.tests_pass,
+            coverage: p.coverage,
+            files: p.files,
+            verified_by: mcp_author(),
+        };
+        let path = verify_implementation(&self.root, options).map_err(|e| e.to_string())?;
+        Ok(json!({
+            "success": true,
+            "implementation": p.implementation,
+            "requirement": p.requirement,
+            "file": path.display().to_string()
+        }))
+    }
+
+    fn plan(&self, p: PlanParams) -> Result<Value, String> {
+        let index = build_node_index(&self.root).map_err(|e| e.to_string())?;
+        let plan = generate_plan(&p.requirements, &index);
+        let items: Vec<Value> = plan
+            .items
+            .iter()
+            .map(|i| {
+                json!({
+                    "order": i.order,
+                    "id": i.id,
+                    "title": i.title,
+                    "resolution": i.resolution,
+                    "depends_on": i.depends_on,
+                    "blocked_by": i.blocked_by
+                })
+            })
+            .collect();
+        Ok(json!({
+            "items": items,
+            "ready": plan.ready,
+            "blocked": plan.blocked,
+            "verified": plan.verified
+        }))
+    }
+
+    fn lint(&self) -> Result<Value, String> {
+        Ok(lint_lattice(&self.root).to_json(&[]))
+    }
+
+    fn capture_scan(&self, p: CaptureScanParams) -> Result<Value, String> {
+        let changed = scan_files(&self.root, p.staged, p.since.as_deref());
+        let index = build_node_index(&self.root).map_err(|e| e.to_string())?;
+        let nodes: Vec<_> = index.values().collect();
+        Ok(scan_bundle(&index, &prefilter(&nodes, &changed)))
+    }
+
+    fn capture_add(&self, p: CaptureAddParams) -> Result<Value, String> {
+        let index = build_node_index(&self.root).map_err(|e| e.to_string())?;
+        let nom = Nomination {
+            id: String::new(),
+            kind: NominationKind::parse(&p.kind)?,
+            title: p.title,
+            body: p.body,
+            target: p.target,
+            priority: p.priority,
+            category: p.category,
+            rationale: p.rationale,
+            source: p.source.or_else(|| Some("mcp".to_string())),
+            possible_duplicates: None,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            created_by: mcp_author(),
+        };
+        let stored = nominate(&self.root, &index, nom)?;
+        serde_json::to_value(stored).map_err(|e| e.to_string())
+    }
+
+    fn capture_list(&self) -> Result<Value, String> {
+        let inbox = load_inbox(&self.root)?;
+        serde_json::to_value(inbox.nominations).map_err(|e| e.to_string())
+    }
+}
+
+/// Attribution for nodes and edges written through MCP.
+fn mcp_author() -> String {
+    format!("agent:mcp-{}", chrono::Utc::now().format("%Y-%m-%d"))
+}
+
+/// Deserialize tool arguments into a typed parameter struct.
+fn parse_args<T: DeserializeOwned>(arguments: &Map<String, Value>) -> Result<T, String> {
+    serde_json::from_value(Value::Object(arguments.clone())).map_err(|e| e.to_string())
+}
+
+/// Parse a snake_case enum value (reliability, thesis category) from a string.
+fn parse_enum<T: DeserializeOwned>(field: &str, value: &str) -> Result<T, String> {
+    serde_json::from_value(json!(value.to_lowercase()))
+        .map_err(|_| format!("Invalid {}: {}", field, value))
+}
+
+/// Parse a node status, defaulting to active.
+fn parse_status(value: Option<&str>) -> Result<Status, String> {
+    value.map_or(Ok(Status::Active), |s| s.parse::<Status>())
+}
+
+fn parse_priority(value: &str) -> Result<Priority, String> {
+    value.parse::<Priority>()
+}
+
+fn written(id: &str, path: &std::path::Path) -> Value {
+    json!({ "success": true, "id": id, "file": path.display().to_string() })
+}
+
+fn edge_written(from: &str, edge_type: &str, to: &str, path: &std::path::Path) -> Value {
+    json!({
+        "success": true,
+        "from": from,
+        "edge_type": edge_type,
+        "to": to,
+        "file": path.display().to_string()
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -540,6 +779,164 @@ struct McpSearchParams {
     min_score: Option<f32>,
     #[serde(default)]
     limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ListParams {
+    #[serde(rename = "type")]
+    node_type: String,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct IdParams {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResolveParams {
+    id: String,
+    status: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AddSourceParams {
+    id: String,
+    title: String,
+    body: String,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    citations: Option<Vec<String>>,
+    #[serde(default)]
+    reliability: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AddThesisParams {
+    id: String,
+    title: String,
+    body: String,
+    category: String,
+    #[serde(default)]
+    confidence: Option<f64>,
+    #[serde(default)]
+    supported_by: Option<Vec<String>>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AddMessageParams {
+    id: String,
+    title: String,
+    body: String,
+    persona: String,
+    #[serde(default)]
+    channel: Option<Vec<String>>,
+    #[serde(default)]
+    grounded_in: Option<Vec<String>>,
+    #[serde(default)]
+    tags: Option<Vec<String>>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EdgeParams {
+    from: String,
+    edge_type: String,
+    to: String,
+    #[serde(default)]
+    rationale: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReplaceEdgeParams {
+    from: String,
+    edge_type: String,
+    old_to: String,
+    new_to: String,
+    #[serde(default)]
+    rationale: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BodyReplace {
+    old: String,
+    new: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct EditParams {
+    id: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    replace: Option<BodyReplace>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    priority: Option<String>,
+    #[serde(default)]
+    confidence: Option<f64>,
+    #[serde(default)]
+    tags: Option<Vec<String>>,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    files: Option<Vec<String>>,
+    #[serde(default)]
+    test_command: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct VerifyParams {
+    implementation: String,
+    requirement: String,
+    #[serde(default)]
+    tests_pass: bool,
+    #[serde(default)]
+    coverage: Option<f64>,
+    #[serde(default)]
+    files: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlanParams {
+    requirements: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CaptureScanParams {
+    #[serde(default)]
+    staged: bool,
+    #[serde(default)]
+    since: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CaptureAddParams {
+    kind: String,
+    title: String,
+    body: String,
+    #[serde(default)]
+    target: Option<String>,
+    #[serde(default)]
+    priority: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    rationale: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
 }
 
 fn make_schema(properties: Value, required: Vec<&str>) -> Arc<Map<String, Value>> {
@@ -816,7 +1213,201 @@ fn get_tools() -> Vec<Tool> {
                 vec![],
             ),
         ),
+        Tool::new(
+            "lattice_add_source",
+            "Create a source node: primary research (paper, article, vendor docs) that backs theses.",
+            make_schema(
+                json!({
+                    "id": str_prop("Source ID (e.g., SRC-JSON-RPC)"),
+                    "title": str_prop("Short descriptive title"),
+                    "body": str_prop("What the source says that matters here"),
+                    "url": str_prop("Source URL"),
+                    "citations": list_prop("Citations"),
+                    "reliability": enum_prop("Reliability (default: unverified)", &["peer_reviewed", "industry", "blog", "unverified"]),
+                    "status": enum_prop("Status (default: active)", &["draft", "active"])
+                }),
+                vec!["id", "title", "body"],
+            ),
+        ),
+        Tool::new(
+            "lattice_add_thesis",
+            "Create a thesis node: a strategic claim backed by sources via supported_by edges.",
+            make_schema(
+                json!({
+                    "id": str_prop("Thesis ID (e.g., THX-AGENT-PROTOCOL)"),
+                    "title": str_prop("The claim, stated as a sentence"),
+                    "body": str_prop("Argument for the claim"),
+                    "category": enum_prop("Category", &["value_prop", "market", "technical", "risk", "competitive"]),
+                    "confidence": {"type": "number", "description": "Confidence 0.0-1.0 (default 0.8)"},
+                    "supported_by": list_prop("Source IDs that back this thesis"),
+                    "status": enum_prop("Status (default: active)", &["draft", "active"])
+                }),
+                vec!["id", "title", "body", "category"],
+            ),
+        ),
+        Tool::new(
+            "lattice_add_message",
+            "Create a message node: persona-specific messaging grounded in theses.",
+            make_schema(
+                json!({
+                    "id": str_prop("Message ID (e.g., MSG-DEV-001)"),
+                    "title": str_prop("Short descriptive title"),
+                    "body": str_prop("The message text"),
+                    "persona": str_prop("Target persona (e.g., developer, investor)"),
+                    "channel": list_prop("Channels (e.g., landing-page, email)"),
+                    "grounded_in": list_prop("Thesis IDs this message is grounded in"),
+                    "tags": list_prop("Optional tags"),
+                    "status": enum_prop("Status (default: active)", &["draft", "active"])
+                }),
+                vec!["id", "title", "body", "persona"],
+            ),
+        ),
+        Tool::new(
+            "lattice_add_edge",
+            "Add a typed, version-bound edge between two existing nodes. If the same edge \
+             exists, its version binding and rationale are updated.",
+            make_schema(
+                json!({
+                    "from": str_prop("Node ID the edge goes from"),
+                    "edge_type": enum_prop("Edge type", crate::storage::EDGE_TYPES),
+                    "to": str_prop("Node ID the edge goes to"),
+                    "rationale": str_prop("Why this edge exists")
+                }),
+                vec!["from", "edge_type", "to"],
+            ),
+        ),
+        Tool::new(
+            "lattice_remove_edge",
+            "Remove an edge between two nodes.",
+            make_schema(
+                json!({
+                    "from": str_prop("Node ID the edge goes from"),
+                    "edge_type": enum_prop("Edge type", crate::storage::EDGE_TYPES),
+                    "to": str_prop("Node ID the edge goes to")
+                }),
+                vec!["from", "edge_type", "to"],
+            ),
+        ),
+        Tool::new(
+            "lattice_replace_edge",
+            "Point an existing edge at a new target, binding it to the new target's current version.",
+            make_schema(
+                json!({
+                    "from": str_prop("Node ID the edge goes from"),
+                    "edge_type": enum_prop("Edge type", crate::storage::EDGE_TYPES),
+                    "old_to": str_prop("Current target node ID"),
+                    "new_to": str_prop("New target node ID"),
+                    "rationale": str_prop("Why the edge was retargeted")
+                }),
+                vec!["from", "edge_type", "old_to", "new_to"],
+            ),
+        ),
+        Tool::new(
+            "lattice_edit",
+            "Edit fields on an existing node. The patch version is bumped automatically, which \
+             flags edges bound to the old version as drift. Use replace for a targeted body \
+             change: its old text must occur exactly once.",
+            make_schema(
+                json!({
+                    "id": str_prop("Node ID to edit"),
+                    "title": str_prop("New title"),
+                    "body": str_prop("New full body (do not combine with replace)"),
+                    "replace": {
+                        "type": "object",
+                        "description": "Replace one unique passage in the body",
+                        "properties": {"old": {"type": "string"}, "new": {"type": "string"}},
+                        "required": ["old", "new"]
+                    },
+                    "status": enum_prop("New status", &["draft", "active", "contested", "deprecated", "superseded"]),
+                    "priority": enum_prop("New priority (requirements)", &["P0", "P1", "P2"]),
+                    "confidence": {"type": "number", "description": "New confidence 0.0-1.0 (theses)"},
+                    "tags": list_prop("Replacement tags"),
+                    "category": str_prop("New category"),
+                    "files": list_prop("Replacement file list (implementations)"),
+                    "test_command": str_prop("New test command (implementations)")
+                }),
+                vec!["id"],
+            ),
+        ),
+        Tool::new(
+            "lattice_verify",
+            "Record that an implementation satisfies a requirement, with test evidence. \
+             Creates or updates a satisfies edge bound to the requirement's current version.",
+            make_schema(
+                json!({
+                    "implementation": str_prop("Implementation ID (e.g., IMP-MCP-001)"),
+                    "requirement": str_prop("Requirement ID (e.g., REQ-API-004)"),
+                    "tests_pass": {"type": "boolean", "description": "Whether the tests pass"},
+                    "coverage": {"type": "number", "description": "Test coverage 0.0-1.0"},
+                    "files": list_prop("Files that hold the implementation")
+                }),
+                vec!["implementation", "requirement"],
+            ),
+        ),
+        Tool::new(
+            "lattice_plan",
+            "Order requirements for implementation by their depends_on edges. Returns each \
+             item with what blocks it, plus ready, blocked, and verified lists.",
+            make_schema(
+                json!({ "requirements": list_prop("Requirement IDs to plan") }),
+                vec!["requirements"],
+            ),
+        ),
+        Tool::new(
+            "lattice_lint",
+            "Check the lattice for structural issues: malformed YAML, broken edge references, \
+             orphan nodes, duplicate IDs, and PII. Read-only.",
+            make_schema(json!({}), vec![]),
+        ),
+        Tool::new(
+            "lattice_capture_scan",
+            "Find which requirements a code change touches, using implementation file bindings. \
+             Returns the affected requirements and instructions for nominating changes. Read-only.",
+            make_schema(
+                json!({
+                    "staged": {"type": "boolean", "description": "Scan staged files only"},
+                    "since": str_prop("Scan files changed since this git ref")
+                }),
+                vec![],
+            ),
+        ),
+        Tool::new(
+            "lattice_capture_add",
+            "Stage a nomination (a proposed graph change) in the review inbox. Nothing is \
+             written to .lattice/: a human accepts or rejects it with 'lattice capture accept'. \
+             Possible duplicates of existing nodes are flagged.",
+            make_schema(
+                json!({
+                    "kind": enum_prop("Proposed change", &["new-requirement", "reveals-gap-in", "challenges", "validates"]),
+                    "title": str_prop("Short descriptive title"),
+                    "body": str_prop("What changed and why the graph should reflect it"),
+                    "target": str_prop("Existing node the edge points to (edge kinds), or the thesis a new requirement derives from"),
+                    "priority": enum_prop("Priority for new-requirement", &["P0", "P1", "P2"]),
+                    "category": str_prop("Category for new-requirement"),
+                    "rationale": str_prop("Why this nomination is warranted"),
+                    "source": str_prop("Provenance (default: mcp)")
+                }),
+                vec!["kind", "title", "body"],
+            ),
+        ),
+        Tool::new(
+            "lattice_capture_list",
+            "List nominations waiting for human review in the capture inbox. Read-only.",
+            make_schema(json!({}), vec![]),
+        ),
     ]
+}
+
+fn str_prop(description: &str) -> Value {
+    json!({ "type": "string", "description": description })
+}
+
+fn list_prop(description: &str) -> Value {
+    json!({ "type": "array", "items": {"type": "string"}, "description": description })
+}
+
+fn enum_prop(description: &str, values: &[&str]) -> Value {
+    json!({ "type": "string", "description": description, "enum": values })
 }
 
 #[allow(clippy::manual_async_fn)]
@@ -866,94 +1457,14 @@ impl ServerHandler for LatticeServer {
     {
         async move {
             let name = request.name.as_ref();
+            if !get_tools().iter().any(|t| t.name == name) {
+                return Err(rmcp::model::ErrorData::invalid_params(
+                    format!("Unknown tool: {}", name),
+                    None,
+                ));
+            }
             let arguments = request.arguments.unwrap_or_default();
-
-            let result = match name {
-                "lattice_summary" => self.summary(),
-                "lattice_list" => {
-                    let node_type =
-                        arguments
-                            .get("type")
-                            .and_then(|v| v.as_str())
-                            .ok_or_else(|| {
-                                rmcp::model::ErrorData::invalid_params(
-                                    "Missing required parameter: type",
-                                    None,
-                                )
-                            })?;
-                    let status = arguments.get("status").and_then(|v| v.as_str());
-                    self.list(node_type, status)
-                }
-                "lattice_get" => {
-                    let id = arguments
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| {
-                            rmcp::model::ErrorData::invalid_params(
-                                "Missing required parameter: id",
-                                None,
-                            )
-                        })?;
-                    self.get(id)
-                }
-                "lattice_drift" => self.drift(),
-                "lattice_resolve" => {
-                    let id = arguments
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| {
-                            rmcp::model::ErrorData::invalid_params(
-                                "Missing required parameter: id",
-                                None,
-                            )
-                        })?;
-                    let status = arguments
-                        .get("status")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| {
-                            rmcp::model::ErrorData::invalid_params(
-                                "Missing required parameter: status",
-                                None,
-                            )
-                        })?;
-                    let reason = arguments.get("reason").and_then(|v| v.as_str());
-                    self.resolve_req(id, status, reason)
-                }
-                "lattice_add_requirement" => {
-                    let params: AddRequirementParams = serde_json::from_value(
-                        serde_json::to_value(&arguments).unwrap_or_default(),
-                    )
-                    .map_err(|e| rmcp::model::ErrorData::invalid_params(e.to_string(), None))?;
-                    self.add_req(params)
-                }
-                "lattice_add_implementation" => {
-                    let params: AddImplementationParams = serde_json::from_value(
-                        serde_json::to_value(&arguments).unwrap_or_default(),
-                    )
-                    .map_err(|e| rmcp::model::ErrorData::invalid_params(e.to_string(), None))?;
-                    self.add_impl(params)
-                }
-                "lattice_refine" => {
-                    let params: RefineParams = serde_json::from_value(
-                        serde_json::to_value(&arguments).unwrap_or_default(),
-                    )
-                    .map_err(|e| rmcp::model::ErrorData::invalid_params(e.to_string(), None))?;
-                    self.refine(params)
-                }
-                "lattice_search" => {
-                    let params: McpSearchParams = serde_json::from_value(
-                        serde_json::to_value(&arguments).unwrap_or_default(),
-                    )
-                    .map_err(|e| rmcp::model::ErrorData::invalid_params(e.to_string(), None))?;
-                    self.search(params)
-                }
-                _ => {
-                    return Err(rmcp::model::ErrorData::invalid_params(
-                        format!("Unknown tool: {}", name),
-                        None,
-                    ));
-                }
-            };
+            let result = self.call_tool_direct(name, arguments);
 
             match result {
                 Ok(value) => Ok(CallToolResult {
@@ -983,63 +1494,47 @@ impl LatticeServer {
         name: &str,
         arguments: serde_json::Map<String, serde_json::Value>,
     ) -> Result<serde_json::Value, String> {
+        let args = &arguments;
         match name {
             "lattice_summary" => self.summary(),
             "lattice_list" => {
-                let node_type = arguments
-                    .get("type")
-                    .and_then(|v| v.as_str())
-                    .ok_or("Missing required parameter: type")?;
-                let status = arguments.get("status").and_then(|v| v.as_str());
-                self.list(node_type, status)
+                let p: ListParams = parse_args(args)?;
+                self.list(&p.node_type, p.status.as_deref())
             }
-            "lattice_get" => {
-                let id = arguments
-                    .get("id")
-                    .and_then(|v| v.as_str())
-                    .ok_or("Missing required parameter: id")?;
-                self.get(id)
-            }
+            "lattice_get" => self.get(&parse_args::<IdParams>(args)?.id),
             "lattice_drift" => self.drift(),
             "lattice_resolve" => {
-                let id = arguments
-                    .get("id")
-                    .and_then(|v| v.as_str())
-                    .ok_or("Missing required parameter: id")?;
-                let status = arguments
-                    .get("status")
-                    .and_then(|v| v.as_str())
-                    .ok_or("Missing required parameter: status")?;
-                let reason = arguments.get("reason").and_then(|v| v.as_str());
-                self.resolve_req(id, status, reason)
+                let p: ResolveParams = parse_args(args)?;
+                self.resolve_req(&p.id, &p.status, p.reason.as_deref())
             }
-            "lattice_add_requirement" => {
-                let params: AddRequirementParams =
-                    serde_json::from_value(serde_json::to_value(&arguments).unwrap_or_default())
-                        .map_err(|e| e.to_string())?;
-                self.add_req(params)
-            }
-            "lattice_add_implementation" => {
-                let params: AddImplementationParams =
-                    serde_json::from_value(serde_json::to_value(&arguments).unwrap_or_default())
-                        .map_err(|e| e.to_string())?;
-                self.add_impl(params)
-            }
-            "lattice_refine" => {
-                let params: RefineParams =
-                    serde_json::from_value(serde_json::to_value(&arguments).unwrap_or_default())
-                        .map_err(|e| e.to_string())?;
-                self.refine(params)
-            }
-            "lattice_search" => {
-                let params: McpSearchParams =
-                    serde_json::from_value(serde_json::to_value(&arguments).unwrap_or_default())
-                        .map_err(|e| e.to_string())?;
-                self.search(params)
-            }
+            "lattice_add_requirement" => self.add_req(parse_args(args)?),
+            "lattice_add_implementation" => self.add_impl(parse_args(args)?),
+            "lattice_refine" => self.refine(parse_args(args)?),
+            "lattice_search" => self.search(parse_args(args)?),
+            "lattice_add_source" => self.add_src(parse_args(args)?),
+            "lattice_add_thesis" => self.add_thx(parse_args(args)?),
+            "lattice_add_message" => self.add_msg(parse_args(args)?),
+            "lattice_add_edge" => self.add_edge_tool(parse_args(args)?),
+            "lattice_remove_edge" => self.remove_edge_tool(parse_args(args)?),
+            "lattice_replace_edge" => self.replace_edge_tool(parse_args(args)?),
+            "lattice_edit" => self.edit(parse_args(args)?),
+            "lattice_verify" => self.verify(parse_args(args)?),
+            "lattice_plan" => self.plan(parse_args(args)?),
+            "lattice_lint" => self.lint(),
+            "lattice_capture_scan" => self.capture_scan(parse_args(args)?),
+            "lattice_capture_add" => self.capture_add(parse_args(args)?),
+            "lattice_capture_list" => self.capture_list(),
             _ => Err(format!("Unknown tool: {}", name)),
         }
     }
+}
+
+/// Names of every MCP tool, for parity checks against the CLI command catalog.
+pub fn tool_names() -> Vec<String> {
+    get_tools()
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect()
 }
 
 /// Run the MCP server over stdio
@@ -1070,19 +1565,127 @@ mod tests {
 
     #[test]
     fn test_get_tools_returns_all_tools() {
-        let tools = get_tools();
-        assert_eq!(tools.len(), 9);
+        let names = tool_names();
+        assert_eq!(names.len(), 22);
+        for expected in [
+            "lattice_summary",
+            "lattice_list",
+            "lattice_get",
+            "lattice_drift",
+            "lattice_resolve",
+            "lattice_add_requirement",
+            "lattice_add_implementation",
+            "lattice_refine",
+            "lattice_search",
+            "lattice_add_source",
+            "lattice_add_thesis",
+            "lattice_add_message",
+            "lattice_add_edge",
+            "lattice_remove_edge",
+            "lattice_replace_edge",
+            "lattice_edit",
+            "lattice_verify",
+            "lattice_plan",
+            "lattice_lint",
+            "lattice_capture_scan",
+            "lattice_capture_add",
+            "lattice_capture_list",
+        ] {
+            assert!(
+                names.iter().any(|n| n == expected),
+                "missing tool {}",
+                expected
+            );
+        }
+    }
 
-        let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
-        assert!(names.contains(&"lattice_summary"));
-        assert!(names.contains(&"lattice_list"));
-        assert!(names.contains(&"lattice_get"));
-        assert!(names.contains(&"lattice_drift"));
-        assert!(names.contains(&"lattice_resolve"));
-        assert!(names.contains(&"lattice_add_requirement"));
-        assert!(names.contains(&"lattice_add_implementation"));
-        assert!(names.contains(&"lattice_refine"));
-        assert!(names.contains(&"lattice_search"));
+    #[test]
+    fn test_every_tool_is_dispatched() {
+        // A tool listed but not dispatched would answer "Unknown tool".
+        let (_temp_dir, server) = setup_test_lattice();
+        for name in tool_names() {
+            let result = server.call_tool_direct(&name, Map::new());
+            if let Err(e) = result {
+                assert!(!e.starts_with("Unknown tool"), "{} is not dispatched", name);
+            }
+        }
+    }
+
+    fn args(v: Value) -> Map<String, Value> {
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn test_edit_rejects_body_and_replace_together() {
+        let (_temp_dir, server) = setup_test_lattice();
+        server
+            .call_tool_direct(
+                "lattice_add_source",
+                args(json!({"id": "SRC-T", "title": "T", "body": "alpha beta"})),
+            )
+            .unwrap();
+        let err = server
+            .call_tool_direct(
+                "lattice_edit",
+                args(json!({"id": "SRC-T", "body": "x", "replace": {"old": "alpha", "new": "gamma"}})),
+            )
+            .unwrap_err();
+        assert!(err.contains("not both"));
+    }
+
+    #[test]
+    fn test_edit_replace_requires_unique_match() {
+        let (_temp_dir, server) = setup_test_lattice();
+        server
+            .call_tool_direct(
+                "lattice_add_source",
+                args(json!({"id": "SRC-T", "title": "T", "body": "alpha alpha"})),
+            )
+            .unwrap();
+        let err = server
+            .call_tool_direct(
+                "lattice_edit",
+                args(json!({"id": "SRC-T", "replace": {"old": "alpha", "new": "beta"}})),
+            )
+            .unwrap_err();
+        assert!(err.contains("must be unique"));
+    }
+
+    #[test]
+    fn test_add_thesis_rejects_unknown_category() {
+        let (_temp_dir, server) = setup_test_lattice();
+        let err = server
+            .call_tool_direct(
+                "lattice_add_thesis",
+                args(json!({"id": "THX-T", "title": "T", "body": "b", "category": "vibes"})),
+            )
+            .unwrap_err();
+        assert!(err.contains("Invalid category"));
+    }
+
+    #[test]
+    fn test_capture_add_stages_without_touching_graph() {
+        // Nominate-not-commit guardrail (REQ-CAPTURE-005) holds over MCP.
+        let (temp_dir, server) = setup_test_lattice();
+        let before = crate::storage::load_all_nodes(temp_dir.path())
+            .unwrap()
+            .len();
+        let stored = server
+            .call_tool_direct(
+                "lattice_capture_add",
+                args(json!({"kind": "new-requirement", "title": "T", "body": "b"})),
+            )
+            .unwrap();
+        assert_eq!(stored["id"], "NOM-001");
+        assert_eq!(stored["source"], "mcp");
+        let after = crate::storage::load_all_nodes(temp_dir.path())
+            .unwrap()
+            .len();
+        assert_eq!(before, after);
+        let listed = server
+            .call_tool_direct("lattice_capture_list", Map::new())
+            .unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 1);
     }
 
     #[test]

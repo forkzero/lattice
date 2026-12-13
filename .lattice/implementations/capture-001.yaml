@@ -11,12 +11,13 @@ meta:
   language: rust
   files:
   - path: src/capture.rs
-    sha256: bcc5e4f22c6f92cb51afabdf927de6b285ce67eebcfdd661508d788d11343faa
+    sha256: 1671c63741c6a5be1844989e6c589af8f1b13de3da9624aca70641d942527f45
   - path: src/main.rs
-    sha256: e6b06185e945b5a896f8252574099c90a167006f840fe8646fc3e52de21bda9c
+    sha256: b9e8d0a5c3d4b5bb8c8459b97b766c4aa7a3715e8c6f026ed86d75ece7594750
   test_command: 'cargo test --lib capture::'
-  verified_at: 2026-11-29T19:28:20.984494+00:00
+  verified_at: 2026-12-13T18:29:45.373670618+00:00
 edges:
   satisfies:
   - target: REQ-CAPTURE-001
     version: 1.0.0
+    rationale: tests pass

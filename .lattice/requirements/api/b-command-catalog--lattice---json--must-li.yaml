@@ -1,0 +1,28 @@
+id: REQ-API-012-B
+type: requirement
+title: Command catalog (lattice --json) must list capture subcommands
+body: |-
+  lattice --json lists 27 commands but omits capture scan, add, list, accept, reject, gate, and install-hooks, although capture is a documented workflow. Agents that discover commands from the catalog cannot find capture. The MCP parity test compares MCP tools against this catalog, so the gap also hides capture from the parity check.
+
+  ## Proposed Resolution
+
+  Add the capture subcommands to build_command_catalog and to test_catalog_contains_all_commands.
+
+  ---
+  _Gap type: missing_requirement_
+status: draft
+version: 1.0.0
+created_at: 2026-12-13T18:18:01.342011285+00:00
+created_by: agent:claude-2026-12-13
+requested_by: Claude <noreply@anthropic.com>
+priority: P1
+category: API
+tags:
+- refinement
+- missing_requirement
+edges:
+  derives_from:
+  - target: THX-AGENT-NATIVE-TOOLS
+    version: 1.0.0
+  - target: THX-HARNESS-LIFECYCLE
+    version: 1.0.0

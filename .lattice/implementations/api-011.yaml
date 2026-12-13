@@ -10,11 +10,12 @@ requested_by: George Moon <george.moon@gmail.com>
 meta:
   files:
   - path: tests/mcp_cli_consistency_test.rs
-    sha256: 3d16be5898a755cf3c3602bce0440485a2c9fd1bd09e30b95593312411068f1f
+    sha256: 613f4b8b8f82308bcbbf98dbdc706c4ff4c4ef8e169006003ba721e0783094da
   - path: src/mcp.rs
-    sha256: c1248fdce86a7e82c43a04ca90a506a755d9ea9fe9889b0baa842ecd0e02c0a3
-  verified_at: 2026-12-03T21:25:56.341685+00:00
+    sha256: 8b70a293ff74f6778dd432a36dd545191267a1311a27ae39c0212d536f5d302e
+  verified_at: 2026-12-13T18:29:45.383057871+00:00
 edges:
   satisfies:
   - target: REQ-API-011
     version: 1.0.0
+    rationale: tests pass

@@ -23,24 +23,25 @@ meta:
     - find_node_path
     - find_lattice_root
     - get_git_user
-    sha256: c37bc622dba5f4098ffe82608551047e9fc6f46f76a36e7ea3511d8afb7c6d0c
-  verified_at: 2026-12-03T21:25:39.037542+00:00
+    sha256: f65201b2e1c99d13721c11478a01df6facf76a80ca0beb6b12f9e2fd404cbc05
+  verified_at: 2026-12-13T18:29:45.350375903+00:00
 edges:
   satisfies:
   - target: REQ-CORE-004
     version: 1.0.0
+    rationale: tests pass
   - target: REQ-CORE-010
     version: 1.0.0
-    rationale: Enforces naming convention (category/id-slug.yaml)
+    rationale: tests pass
   - target: REQ-CLI-001
     version: 1.0.0
-    rationale: init_lattice creates .lattice/ directory structure
+    rationale: tests pass
   - target: REQ-CLI-002
     version: 1.0.0
-    rationale: add_requirement, add_thesis, add_source functions
+    rationale: tests pass
   - target: REQ-AGENT-002
     version: 1.1.0
-    rationale: get_git_user and created_by field for attribution
+    rationale: tests pass
   - target: REQ-CORE-001
     version: 1.0.0
     rationale: tests pass

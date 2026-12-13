@@ -188,6 +188,15 @@ pub fn add_nomination(root: &Path, mut nom: Nomination) -> Result<Nomination, St
     Ok(nom)
 }
 
+/// Stage a nomination after flagging existing nodes it may duplicate
+/// (entity resolution, REQ-CAPTURE-003-A). The id and `possible_duplicates`
+/// fields of `nom` are filled in here. Shared by the CLI and MCP (REQ-API-012).
+pub fn nominate(root: &Path, index: &NodeIndex, mut nom: Nomination) -> Result<Nomination, String> {
+    let dups = find_duplicates(index, &nom.title, &nom.body);
+    nom.possible_duplicates = (!dups.is_empty()).then_some(dups);
+    add_nomination(root, nom)
+}
+
 /// Remove a nomination by id, returning it if present.
 pub fn remove_nomination(root: &Path, id: &str) -> Result<Option<Nomination>, String> {
     let mut inbox = load_inbox(root)?;
@@ -303,6 +312,21 @@ pub fn staged_files(root: &Path) -> Vec<String> {
 /// Files changed since a git ref (`git diff --name-only <ref>`).
 pub fn changed_files_since(root: &Path, git_ref: &str) -> Vec<String> {
     run_git_lines(root, &["diff", "--name-only", git_ref])
+}
+
+/// The files a `capture scan` should consider: changes since `since` if given,
+/// else staged files if `staged`, else staged files when anything is staged
+/// and the working tree against HEAD otherwise.
+pub fn scan_files(root: &Path, staged: bool, since: Option<&str>) -> Vec<String> {
+    if let Some(git_ref) = since {
+        return changed_files_since(root, git_ref);
+    }
+    let s = staged_files(root);
+    if staged || !s.is_empty() {
+        s
+    } else {
+        changed_files_since(root, "HEAD")
+    }
 }
 
 /// The agent-facing nomination bundle for a `scan` (REQ-CAPTURE-003).

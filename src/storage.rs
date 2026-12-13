@@ -812,6 +812,31 @@ fn bump_patch_version(version: &str) -> String {
 }
 
 /// Edit fields on an existing node, auto-bumping the patch version.
+/// Return a node's body with `old_text` replaced by `new_text`.
+///
+/// `old_text` must occur exactly once, so an edit cannot hit the wrong
+/// passage. The node is not written; pass the result to [`edit_node`].
+/// Shared by `lattice edit --replace` and the MCP `lattice_edit` tool (REQ-API-012).
+pub fn replace_unique_in_body(
+    root: &Path,
+    node_id: &str,
+    old_text: &str,
+    new_text: &str,
+) -> Result<String, StorageError> {
+    let node = load_node(&find_node_path(root, node_id)?)?;
+    match node.body.matches(old_text).count() {
+        1 => Ok(node.body.replacen(old_text, new_text, 1)),
+        0 => Err(StorageError::InvalidField(format!(
+            "'{}' not found in body of {}",
+            old_text, node_id
+        ))),
+        n => Err(StorageError::InvalidField(format!(
+            "'{}' occurs {} times in body of {} (must be unique)",
+            old_text, n, node_id
+        ))),
+    }
+}
+
 pub fn edit_node(root: &Path, options: EditNodeOptions) -> Result<PathBuf, StorageError> {
     let path = find_node_path(root, &options.node_id)?;
     let mut node = load_node(&path)?;

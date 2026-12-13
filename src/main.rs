@@ -14,9 +14,9 @@ use lattice::{
     add_thesis, build_node_index, check_schema_version, compute_file_sha256, edit_node,
     export_html, export_narrative, find_drift, find_lattice_root, find_node_path, fix_issues,
     format_diff_markdown, format_entry_text, generate_plan, get_git_user, get_github_pages_url,
-    init_lattice, lattice_diff, lint_lattice, load_all_nodes, load_config, load_node,
-    load_nodes_by_type, refine_requirement, remove_edge, replace_edge, resolve_node, run_git_lines,
-    split_csv, verify_implementation,
+    init_lattice, lattice_diff, lint_lattice, load_all_nodes, load_config, load_nodes_by_type,
+    refine_requirement, remove_edge, replace_edge, resolve_node, run_git_lines, split_csv,
+    verify_implementation,
 };
 use serde_json::json;
 use std::env;
@@ -2185,9 +2185,8 @@ fn command_to_name(cmd: &Commands) -> &'static str {
 /// Dispatch `lattice capture` subcommands (milestone knowledge capture).
 fn handle_capture(cmd: CaptureCommands) {
     use lattice::capture::{
-        HookOutcome, Nomination, NominationKind, accept, add_nomination, changed_files_since,
-        find_duplicates, install_hooks, load_inbox, prefilter, remove_nomination, save_inbox,
-        scan_bundle, staged_files,
+        HookOutcome, Nomination, NominationKind, accept, install_hooks, load_inbox, nominate,
+        prefilter, remove_nomination, save_inbox, scan_bundle, scan_files,
     };
 
     let root = get_lattice_root();
@@ -2198,19 +2197,7 @@ fn handle_capture(cmd: CaptureCommands) {
             since,
             format,
         } => {
-            let changed = if let Some(git_ref) = &since {
-                changed_files_since(&root, git_ref)
-            } else if staged {
-                staged_files(&root)
-            } else {
-                // Default to staged if anything is staged, else working-tree vs HEAD.
-                let s = staged_files(&root);
-                if s.is_empty() {
-                    changed_files_since(&root, "HEAD")
-                } else {
-                    s
-                }
-            };
+            let changed = scan_files(&root, staged, since.as_deref());
 
             let index = build_node_index(&root).unwrap_or_default();
             let nodes: Vec<_> = index.values().collect();
@@ -2260,10 +2247,7 @@ fn handle_capture(cmd: CaptureCommands) {
                 Ok(k) => k,
                 Err(e) => emit_error(&format, "invalid_kind", &e),
             };
-            // Entity resolution: flag existing nodes this may duplicate (REQ-CAPTURE-003-A).
             let index = build_node_index(&root).unwrap_or_default();
-            let dups = find_duplicates(&index, &title, &body);
-            let now = chrono::Utc::now().to_rfc3339();
             let nom = Nomination {
                 id: String::new(),
                 kind,
@@ -2274,12 +2258,13 @@ fn handle_capture(cmd: CaptureCommands) {
                 category,
                 rationale,
                 source,
-                possible_duplicates: (!dups.is_empty()).then(|| dups.clone()),
-                created_at: now,
+                possible_duplicates: None,
+                created_at: chrono::Utc::now().to_rfc3339(),
                 created_by,
             };
-            match add_nomination(&root, nom) {
+            match nominate(&root, &index, nom) {
                 Ok(stored) => {
+                    let dups = stored.possible_duplicates.clone().unwrap_or_default();
                     if format == "json" {
                         println!("{}", serde_json::to_string_pretty(&stored).unwrap());
                     } else {
@@ -3412,35 +3397,10 @@ fn run_command(command: Commands) {
             let priority = priority.map(|p| parse_priority(&p));
 
             let body = if let Some(ref parts) = replace {
-                let old_text = &parts[0];
-                let new_text = &parts[1];
-                let path = match find_node_path(&root, &id) {
-                    Ok(p) => p,
-                    Err(e) => emit_error(&format, "edit_error", &e.to_string()),
-                };
-                let node = match load_node(&path) {
-                    Ok(n) => n,
-                    Err(e) => emit_error(&format, "edit_error", &e.to_string()),
-                };
-                let current_body = node.body;
-                let count = current_body.matches(old_text.as_str()).count();
-                if count == 0 {
-                    emit_error(
-                        &format,
-                        "replace_error",
-                        &format!("'{}' not found in body of {}", old_text, id),
-                    );
-                } else if count > 1 {
-                    emit_error(
-                        &format,
-                        "replace_error",
-                        &format!(
-                            "'{}' occurs {} times in body of {} (must be unique)",
-                            old_text, count, id
-                        ),
-                    );
+                match lattice::storage::replace_unique_in_body(&root, &id, &parts[0], &parts[1]) {
+                    Ok(b) => Some(b),
+                    Err(e) => emit_error(&format, "replace_error", &e.to_string()),
                 }
-                Some(current_body.replacen(old_text, new_text, 1))
             } else {
                 resolve_body(body, body_file)
             };
@@ -4395,20 +4355,6 @@ fn run_command(command: Commands) {
             let report = lint_lattice(&root);
 
             if is_json(&format) {
-                let json_issues: Vec<_> = report
-                    .issues
-                    .iter()
-                    .map(|i| {
-                        json!({
-                            "file": i.file.display().to_string(),
-                            "node_id": i.node_id,
-                            "severity": format!("{}", i.severity),
-                            "message": i.message,
-                            "fixable": i.fixable == lattice::lint::Fixable::Yes,
-                        })
-                    })
-                    .collect();
-
                 let mut fixed_msgs = Vec::new();
                 if fix && !report.fixable().is_empty() {
                     fixed_msgs = fix_issues(&root, &report);
@@ -4416,14 +4362,7 @@ fn run_command(command: Commands) {
 
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "errors": report.errors().len(),
-                        "warnings": report.warnings().len(),
-                        "fixable": report.fixable().len(),
-                        "issues": json_issues,
-                        "fixed": fixed_msgs,
-                    }))
-                    .unwrap()
+                    serde_json::to_string_pretty(&report.to_json(&fixed_msgs)).unwrap()
                 );
 
                 if report.has_errors() {

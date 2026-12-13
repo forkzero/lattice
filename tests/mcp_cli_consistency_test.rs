@@ -308,3 +308,249 @@ fn test_refine_consistency() {
     let mcp_sub = load_node_yaml(mcp_dir.path(), "REQ-PARENT-001-A");
     assert_nodes_equivalent(&cli_sub, &mcp_sub);
 }
+
+// --- REQ-API-012: tools added for the lattice-first workflow ---
+
+fn cli(dir: &Path, args: &[&str]) {
+    Command::cargo_bin("lattice")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .assert()
+        .success();
+}
+
+/// Run `setup` in two fresh lattices, apply the same operation through the CLI
+/// in one and MCP in the other, then compare the named nodes.
+fn assert_cli_mcp_same(
+    setup: &[&[&str]],
+    cli_args: &[&str],
+    tool: &str,
+    mcp_args: serde_json::Value,
+    compare: &[&str],
+) {
+    let cli_dir = TempDir::new().unwrap();
+    let mcp_dir = TempDir::new().unwrap();
+    for dir in [cli_dir.path(), mcp_dir.path()] {
+        init_lattice(dir);
+        for step in setup {
+            cli(dir, step);
+        }
+    }
+    cli(cli_dir.path(), cli_args);
+    mcp_call(mcp_dir.path(), tool, mcp_args)
+        .unwrap_or_else(|e| panic!("MCP {} failed: {}", tool, e));
+    for id in compare {
+        assert_nodes_equivalent(
+            &without_timestamps(load_node_yaml(cli_dir.path(), id)),
+            &without_timestamps(load_node_yaml(mcp_dir.path(), id)),
+        );
+    }
+}
+
+/// Drop nested timestamps that differ between any two runs (meta.verified_at).
+fn without_timestamps(mut node: serde_yaml::Value) -> serde_yaml::Value {
+    if let Some(meta) = node.get_mut("meta").and_then(|m| m.as_mapping_mut()) {
+        meta.remove("verified_at");
+    }
+    node
+}
+
+const SOURCE: &[&str] = &[
+    "add",
+    "source",
+    "--id",
+    "SRC-T-001",
+    "--title",
+    "Source",
+    "--body",
+    "Evidence text",
+    "--url",
+    "https://example.com",
+    "--reliability",
+    "industry",
+];
+const THESIS: &[&str] = &[
+    "add",
+    "thesis",
+    "--id",
+    "THX-T-001",
+    "--title",
+    "Claim",
+    "--body",
+    "Argument",
+    "--category",
+    "technical",
+    "--supported-by",
+    "SRC-T-001",
+];
+const REQUIREMENT: &[&str] = &[
+    "add",
+    "requirement",
+    "--id",
+    "REQ-T-001",
+    "--title",
+    "Req",
+    "--body",
+    "Must do X",
+    "--priority",
+    "P1",
+    "--category",
+    "core",
+];
+const IMPLEMENTATION: &[&str] = &[
+    "add",
+    "implementation",
+    "--id",
+    "IMP-T-001",
+    "--title",
+    "Impl",
+    "--body",
+    "Does X",
+];
+
+#[test]
+fn test_add_source_consistency() {
+    assert_cli_mcp_same(
+        &[],
+        SOURCE,
+        "lattice_add_source",
+        serde_json::json!({
+            "id": "SRC-T-001", "title": "Source", "body": "Evidence text",
+            "url": "https://example.com", "reliability": "industry"
+        }),
+        &["SRC-T-001"],
+    );
+}
+
+#[test]
+fn test_add_thesis_consistency() {
+    assert_cli_mcp_same(
+        &[SOURCE],
+        THESIS,
+        "lattice_add_thesis",
+        serde_json::json!({
+            "id": "THX-T-001", "title": "Claim", "body": "Argument",
+            "category": "technical", "supported_by": ["SRC-T-001"]
+        }),
+        &["THX-T-001"],
+    );
+}
+
+#[test]
+fn test_add_edge_consistency() {
+    assert_cli_mcp_same(
+        &[SOURCE, THESIS, REQUIREMENT],
+        &[
+            "add",
+            "edge",
+            "--from",
+            "REQ-T-001",
+            "--edge-type",
+            "derives_from",
+            "--to",
+            "THX-T-001",
+            "--rationale",
+            "Spec follows from the claim",
+        ],
+        "lattice_add_edge",
+        serde_json::json!({
+            "from": "REQ-T-001", "edge_type": "derives_from", "to": "THX-T-001",
+            "rationale": "Spec follows from the claim"
+        }),
+        &["REQ-T-001"],
+    );
+}
+
+#[test]
+fn test_edit_replace_consistency() {
+    assert_cli_mcp_same(
+        &[REQUIREMENT],
+        &[
+            "edit",
+            "REQ-T-001",
+            "--replace",
+            "do X",
+            "do Y",
+            "--priority",
+            "P0",
+        ],
+        "lattice_edit",
+        serde_json::json!({
+            "id": "REQ-T-001", "replace": {"old": "do X", "new": "do Y"}, "priority": "P0"
+        }),
+        &["REQ-T-001"],
+    );
+}
+
+#[test]
+fn test_verify_consistency() {
+    assert_cli_mcp_same(
+        &[REQUIREMENT, IMPLEMENTATION],
+        &[
+            "verify",
+            "IMP-T-001",
+            "satisfies",
+            "REQ-T-001",
+            "--tests-pass",
+            "--coverage",
+            "0.8",
+        ],
+        "lattice_verify",
+        serde_json::json!({
+            "implementation": "IMP-T-001", "requirement": "REQ-T-001",
+            "tests_pass": true, "coverage": 0.8
+        }),
+        &["IMP-T-001"],
+    );
+}
+
+/// Every command in the CLI catalog (`lattice --json`) must have an MCP tool,
+/// or be listed here with the reason it has none. A new CLI command therefore
+/// fails this test until it is exposed or explicitly excluded (REQ-API-012).
+#[test]
+fn test_mcp_tools_cover_cli_catalog() {
+    const NOT_EXPOSED: &[(&str, &str)] = &[
+        ("init", "project setup, run once by a human"),
+        ("update", "replaces the binary"),
+        ("help", "the MCP tool list is the help"),
+        ("export", "writes human-facing documents and sites"),
+        (
+            "diff",
+            "git-history review; not part of the lattice-first workflow",
+        ),
+        ("health", "logic is inline in main.rs; REQ-API-012-A"),
+        ("assess", "logic is inline in main.rs; REQ-API-012-A"),
+        ("freshness", "logic is inline in main.rs; REQ-API-012-A"),
+    ];
+    // Capture accept/reject/gate/install-hooks stay CLI-only by design: a human
+    // materializes nominations (REQ-CAPTURE-005). Capture is also absent from the
+    // catalog itself (REQ-API-012-B), so it is not checked here yet.
+
+    let output = Command::cargo_bin("lattice")
+        .unwrap()
+        .arg("--json")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let json_start = stdout.find('{').expect("catalog JSON on stdout");
+    let catalog: serde_json::Value = serde_json::from_str(&stdout[json_start..]).unwrap();
+    let tools = lattice::mcp::tool_names();
+
+    let mut missing = Vec::new();
+    for cmd in catalog["commands"].as_array().unwrap() {
+        let name = cmd["name"].as_str().unwrap();
+        if NOT_EXPOSED.iter().any(|(n, _)| *n == name) {
+            continue;
+        }
+        let tool = format!("lattice_{}", name.replace(' ', "_"));
+        if !tools.contains(&tool) {
+            missing.push(format!("{} (expected {})", name, tool));
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "CLI commands with no MCP tool: {:?}",
+        missing
+    );
+}

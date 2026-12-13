@@ -94,6 +94,31 @@ impl LintReport {
             .iter()
             .any(|i| i.severity == LintSeverity::Error)
     }
+
+    /// The machine-readable report shared by `lattice lint --format json` and
+    /// the MCP `lattice_lint` tool. `fixed` lists the fixes applied, if any.
+    pub fn to_json(&self, fixed: &[String]) -> serde_json::Value {
+        let issues: Vec<_> = self
+            .issues
+            .iter()
+            .map(|i| {
+                serde_json::json!({
+                    "file": i.file.display().to_string(),
+                    "node_id": i.node_id,
+                    "severity": i.severity.to_string(),
+                    "message": i.message,
+                    "fixable": i.fixable == Fixable::Yes,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "errors": self.errors().len(),
+            "warnings": self.warnings().len(),
+            "fixable": self.fixable().len(),
+            "issues": issues,
+            "fixed": fixed,
+        })
+    }
 }
 
 /// Lint all YAML files in the lattice directory.
