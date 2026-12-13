@@ -1,0 +1,18 @@
+id: SRC-COPILOT-CUSTOMIZATION
+type: source
+title: GitHub — Copilot Customization (Instructions, Skills, Hooks, MCP, Plugins)
+body: |-
+  GitHub documentation: Copilot customization cheat sheet and plugins (primary vendor source).
+
+  Repository instructions: .github/copilot-instructions.md, path-specific .github/instructions/*.instructions.md, AGENTS.md, and in the cloud agent also CLAUDE.md and GEMINI.md. Skills: SKILL.md folders in .github/skills or .claude/skills, personal ~/.copilot/skills, used by the cloud agent and code review. Hooks: shell commands in .github/hooks/*.json that run at lifecycle events (before a tool runs, at session end), supported on GitHub.com and Copilot CLI, partial in VS Code, none in Visual Studio or JetBrains. MCP servers are set in repository settings. Plugins bundle skills, hooks, custom agents, and MCP config. Copilot code review MCP calls are read-only (changelog, 2026-07).
+
+  Retrieved 2026-12-13 via search excerpts.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.905194415+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://docs.github.com/en/copilot/reference/customization-cheat-sheet
+  reliability: industry
+  retrieved_at: 2026-12-13

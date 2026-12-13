@@ -1,0 +1,18 @@
+id: SRC-CURSOR-HOOKS
+type: source
+title: Cursor — Agent Hooks, Rules, and MCP
+body: |-
+  Cursor documentation: agent hooks, rules, and MCP (primary vendor source).
+
+  Hooks fire during agent sessions and also for Cursor Tab. Project hooks live in .cursor/hooks.json. Cloud agents load project hooks from the repository but not user-level hooks (~/.cursor/hooks.json). Rules are markdown files in .cursor/rules (.mdc frontmatter: alwaysApply, globs, description), and Cursor also reads AGENTS.md and CLAUDE.md. The hooks docs list MCP governance partners that wrap MCP tool calls for central control.
+
+  Retrieved 2026-12-13 via search excerpts.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.890903899+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://cursor.com/docs/hooks
+  reliability: industry
+  retrieved_at: 2026-12-13

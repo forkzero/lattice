@@ -1,0 +1,18 @@
+id: SRC-ASD-STE100
+type: source
+title: ASD-STE100 Claude Code Plugin — Hook-Driven Controlled-Language Linter
+body: |-
+  JAICHANGPARK/ASD-STE100: a Claude Code plugin, mod, skill, linter, and CLI that applies ASD-STE100 Simplified Technical English (a controlled language from aerospace maintenance writing) to LLM output. MIT, about 2,100 lines. Practitioner exemplar, not a standard.
+
+  Integration pattern worth noting: (1) one plugin install delivers the skill, the hook module, and the tools, with updates through the harness; (2) lifecycle hooks inject a directive into the system prompt while a mode is on (prompt.compose) and capture each final answer (turn.complete); (3) a deterministic rule engine (lib/ste-engine.js) scores text with no model call, and a small model is used only to rewrite text, which is then scored by the same engine; (4) every token-spending action is opt-in. The mod layer needs Claude Code v2.1.287 or later. The skill and linter do not.
+
+  Motivation cited by the repo: Karpathy's suggestion to ask LLMs to explain things in ASD-STE100 to support human oversight (not independently verified).
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.919084199+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://github.com/JAICHANGPARK/ASD-STE100
+  reliability: blog
+  retrieved_at: 2026-12-13

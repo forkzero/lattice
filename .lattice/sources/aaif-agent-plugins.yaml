@@ -1,0 +1,18 @@
+id: SRC-AAIF-AGENT-PLUGINS
+type: source
+title: AAIF — Agent Plugins 1.0 Cross-Vendor Packaging Standard
+body: |-
+  Agentic AI Foundation: Agent Plugins 1.0 (August 2026). Founding participants reported variously as OpenAI, Microsoft, AWS, Google, Cursor, GitHub, and Vercel.
+
+  Agent Plugins is a packaging format: self-contained packages that compose Agent Skills, MCP server configuration, and client-specific additions. It does not replace Skills or MCP. Scope is deliberately narrow: packaging only, with discovery and trust left to clients. Adoption beyond the founding members is not yet established.
+
+  Retrieved 2026-12-13 via search excerpts of the AAIF post and press coverage. Participant lists differ between outlets.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.851399212+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://aaif.io/blog/from-skills-and-tools-to-portable-agent-plugins
+  reliability: industry
+  retrieved_at: 2026-12-13

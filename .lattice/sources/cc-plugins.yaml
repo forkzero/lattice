@@ -1,0 +1,18 @@
+id: SRC-CC-PLUGINS
+type: source
+title: Anthropic — Claude Code Plugin Components
+body: |-
+  Anthropic, Claude Code documentation: plugin components (primary vendor source).
+
+  A plugin bundles skills, hooks (hooks/hooks.json), subagents, and MCP servers into one installable unit. Plugins are distributed through marketplaces and are updated by the harness (claude plugin update), not by rewriting files in the user's repository. Plugin skills are namespaced (/plugin:skill) so several plugins can coexist. MCP tool names load at session start and full schemas load on use.
+
+  Retrieved 2026-12-13 via search excerpts.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.809713575+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://code.claude.com/docs/en/plugins/components
+  reliability: industry
+  retrieved_at: 2026-12-13
