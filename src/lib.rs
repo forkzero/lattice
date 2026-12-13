@@ -8,6 +8,7 @@ pub mod capture;
 pub mod diff;
 pub mod export;
 pub mod graph;
+pub mod health;
 pub mod html_export;
 pub mod lint;
 pub mod mcp;
@@ -29,6 +30,10 @@ pub use diff::{
 pub use export::{Audience, ExportOptions, LatticeData, export_narrative};
 pub use graph::{
     DriftReport, DriftSeverity, Plan, PlannedItem, build_node_index, find_drift, generate_plan,
+};
+pub use health::{
+    AssessReport, FreshnessReport, HealthReport, Verdict, compute_assess, compute_freshness,
+    compute_health,
 };
 pub use html_export::{HtmlExportOptions, export_html};
 pub use lint::{LintReport, LintSeverity, fix_issues, lint_lattice};

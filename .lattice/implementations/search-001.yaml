@@ -13,11 +13,11 @@ meta:
   - path: src/search.rs
     sha256: 0fdc03d4847fd7243de272c62b29caff4b4a6d3cfc96234faf9c82d0970ee7e5
   - path: src/main.rs
-    sha256: 49aaa5578d2d1f611e4b13ee800d2718fefb1a64121ec9beed053c6e6007e0da
+    sha256: a1f8da4b7aba0e5e6c0a09477a89a18a85edfa1f767c47c8f8437171dc69fee4
   - path: src/mcp.rs
-    sha256: 8b70a293ff74f6778dd432a36dd545191267a1311a27ae39c0212d536f5d302e
+    sha256: 936661ead621a51a6165a75858aa9e24162c6bb9e2c5aca06d322b64d8ff4a6e
   test_command: cargo test
-  verified_at: 2026-12-13T19:27:06.575090993+00:00
+  verified_at: 2026-12-13T19:45:26.079633504+00:00
 edges:
   satisfies:
   - target: REQ-API-007

@@ -7,6 +7,9 @@ use crate::capture::{
     Nomination, NominationKind, load_inbox, nominate, prefilter, scan_bundle, scan_files,
 };
 use crate::graph::{build_node_index, find_drift, generate_plan};
+use crate::health::{
+    DEFAULT_FRESHNESS_THRESHOLD_HOURS, compute_assess, compute_freshness, compute_health,
+};
 use crate::lint::lint_lattice;
 use crate::search::SearchEngine;
 use crate::storage::{
@@ -639,6 +642,19 @@ impl LatticeServer {
         Ok(lint_lattice(&self.root).to_json(&[]))
     }
 
+    fn health(&self, p: HealthParams) -> Result<Value, String> {
+        serde_json::to_value(compute_health(&self.root, p.strict)).map_err(|e| e.to_string())
+    }
+
+    fn assess(&self) -> Result<Value, String> {
+        serde_json::to_value(compute_assess(&self.root)).map_err(|e| e.to_string())
+    }
+
+    fn freshness(&self, p: FreshnessParams) -> Result<Value, String> {
+        let threshold = p.threshold.unwrap_or(DEFAULT_FRESHNESS_THRESHOLD_HOURS);
+        serde_json::to_value(compute_freshness(&self.root, threshold)).map_err(|e| e.to_string())
+    }
+
     fn capture_scan(&self, p: CaptureScanParams) -> Result<Value, String> {
         let changed = scan_files(&self.root, p.staged, p.since.as_deref());
         let index = build_node_index(&self.root).map_err(|e| e.to_string())?;
@@ -912,6 +928,18 @@ struct VerifyParams {
 #[derive(Debug, Deserialize)]
 struct PlanParams {
     requirements: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HealthParams {
+    #[serde(default)]
+    strict: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct FreshnessParams {
+    #[serde(default)]
+    threshold: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1360,6 +1388,30 @@ fn get_tools() -> Vec<Tool> {
             make_schema(json!({}), vec![]),
         ),
         Tool::new(
+            "lattice_health",
+            "Unified health verdict (PASS, WARN, FAIL) from freshness, change pressure \
+             (contested theses, drift), and code impact (bound files changed since they were \
+             last verified). Strict mode adds lint and fails on stale bindings. Read-only.",
+            make_schema(
+                json!({ "strict": {"type": "boolean", "description": "Strict mode, as used by the pre-commit gate"} }),
+                vec![],
+            ),
+        ),
+        Tool::new(
+            "lattice_assess",
+            "Change pressure on the graph: contested theses, theses with confidence changes, \
+             requirements derived from contested theses, and drift. Read-only.",
+            make_schema(json!({}), vec![]),
+        ),
+        Tool::new(
+            "lattice_freshness",
+            "Whether the lattice was updated alongside the code, from git history. Read-only.",
+            make_schema(
+                json!({ "threshold": {"type": "integer", "description": "Allowed gap in hours between code and lattice updates (default 72)"} }),
+                vec![],
+            ),
+        ),
+        Tool::new(
             "lattice_capture_scan",
             "Find which requirements a code change touches, using implementation file bindings. \
              Returns the affected requirements and instructions for nominating changes. Read-only.",
@@ -1521,6 +1573,9 @@ impl LatticeServer {
             "lattice_verify" => self.verify(parse_args(args)?),
             "lattice_plan" => self.plan(parse_args(args)?),
             "lattice_lint" => self.lint(),
+            "lattice_health" => self.health(parse_args(args)?),
+            "lattice_assess" => self.assess(),
+            "lattice_freshness" => self.freshness(parse_args(args)?),
             "lattice_capture_scan" => self.capture_scan(parse_args(args)?),
             "lattice_capture_add" => self.capture_add(parse_args(args)?),
             "lattice_capture_list" => self.capture_list(),
@@ -1566,7 +1621,7 @@ mod tests {
     #[test]
     fn test_get_tools_returns_all_tools() {
         let names = tool_names();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 25);
         for expected in [
             "lattice_summary",
             "lattice_list",
@@ -1587,6 +1642,9 @@ mod tests {
             "lattice_verify",
             "lattice_plan",
             "lattice_lint",
+            "lattice_health",
+            "lattice_assess",
+            "lattice_freshness",
             "lattice_capture_scan",
             "lattice_capture_add",
             "lattice_capture_list",

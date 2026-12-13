@@ -519,9 +519,6 @@ fn test_mcp_tools_cover_cli_catalog() {
             "diff",
             "git-history review; not part of the lattice-first workflow",
         ),
-        ("health", "logic is inline in main.rs; REQ-API-012-A"),
-        ("assess", "logic is inline in main.rs; REQ-API-012-A"),
-        ("freshness", "logic is inline in main.rs; REQ-API-012-A"),
         (
             "push",
             "sends the lattice to a remote API with credentials; left to humans and CI",
@@ -568,4 +565,50 @@ fn test_mcp_tools_cover_cli_catalog() {
         "CLI commands with no MCP tool: {:?}",
         missing
     );
+}
+
+/// Read-only analysis tools must return exactly what the CLI prints as JSON,
+/// since both now come from `lattice::health` (REQ-API-012-A).
+#[test]
+fn test_health_assess_freshness_match_cli_json() {
+    let dir = TempDir::new().unwrap();
+    init_lattice(dir.path());
+    cli(dir.path(), SOURCE);
+    cli(dir.path(), THESIS);
+    cli(dir.path(), REQUIREMENT);
+    cli(dir.path(), &["edit", "THX-T-001", "--status", "contested"]);
+
+    for (cli_args, tool, args) in [
+        (
+            vec!["health", "--strict", "-f", "json"],
+            "lattice_health",
+            serde_json::json!({"strict": true}),
+        ),
+        (
+            vec!["assess", "-f", "json"],
+            "lattice_assess",
+            serde_json::json!({}),
+        ),
+        (
+            vec!["freshness", "-f", "json"],
+            "lattice_freshness",
+            serde_json::json!({}),
+        ),
+    ] {
+        let output = Command::cargo_bin("lattice")
+            .unwrap()
+            .current_dir(dir.path())
+            .args(&cli_args)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let start = stdout.find('{').expect("JSON on stdout");
+        let from_cli: serde_json::Value = serde_json::from_str(&stdout[start..]).unwrap();
+        let from_mcp = mcp_call(dir.path(), tool, args).unwrap();
+        assert_eq!(
+            from_cli, from_mcp,
+            "{} differs from CLI {:?}",
+            tool, cli_args
+        );
+    }
 }

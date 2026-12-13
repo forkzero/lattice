@@ -20,6 +20,10 @@ category: API
 tags:
 - mcp
 - parity
+resolution:
+  status: verified
+  resolved_at: 2026-12-13T19:45:20.229774498+00:00
+  resolved_by: agent:claude-2026-12-13
 edges:
   derives_from:
   - target: THX-AGENT-NATIVE-TOOLS

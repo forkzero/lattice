@@ -13,9 +13,9 @@ meta:
   - path: src/capture.rs
     sha256: 1671c63741c6a5be1844989e6c589af8f1b13de3da9624aca70641d942527f45
   - path: src/main.rs
-    sha256: 49aaa5578d2d1f611e4b13ee800d2718fefb1a64121ec9beed053c6e6007e0da
+    sha256: a1f8da4b7aba0e5e6c0a09477a89a18a85edfa1f767c47c8f8437171dc69fee4
   test_command: 'cargo test --lib capture::'
-  verified_at: 2026-12-13T19:27:06.454848652+00:00
+  verified_at: 2026-12-13T19:45:25.957678491+00:00
 edges:
   satisfies:
   - target: REQ-CAPTURE-001

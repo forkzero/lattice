@@ -1,9 +1,9 @@
 id: IMP-API-012
 type: implementation
-title: MCP tools for the lattice-first workflow (partial parity)
-body: 'Adds 13 MCP tools: add_source, add_thesis, add_message, add_edge, remove_edge, replace_edge, edit (with unique-match replace), verify, plan, lint, capture_scan, capture_add, capture_list (22 tools total). One dispatcher (call_tool_direct) now serves both the MCP handler and tests; the duplicated match in call_tool is removed. Logic shared with the CLI instead of copied: storage::replace_unique_in_body, capture::scan_files, capture::nominate, LintReport::to_json. capture accept and reject stay CLI-only so a human still materializes nominations (REQ-CAPTURE-005). test_mcp_tools_cover_cli_catalog fails when a catalog command has neither an MCP tool nor a listed reason. The parity tests found one real divergence: MCP add_thesis did not apply the CLI''s 0.8 confidence default. Not covered: health, assess, freshness (REQ-API-012-A) and capture in the command catalog (REQ-API-012-B).'
+title: MCP tools for the lattice-first workflow
+body: 'Adds 13 MCP tools: add_source, add_thesis, add_message, add_edge, remove_edge, replace_edge, edit (with unique-match replace), verify, plan, lint, capture_scan, capture_add, capture_list (22 tools total). One dispatcher (call_tool_direct) now serves both the MCP handler and tests; the duplicated match in call_tool is removed. Logic shared with the CLI instead of copied: storage::replace_unique_in_body, capture::scan_files, capture::nominate, LintReport::to_json. capture accept and reject stay CLI-only so a human still materializes nominations (REQ-CAPTURE-005). test_mcp_tools_cover_cli_catalog fails when a catalog command has neither an MCP tool nor a listed reason. The parity tests found one real divergence: MCP add_thesis did not apply the CLI''s 0.8 confidence default. Follow-ups: REQ-API-012-B added capture and push to the command catalog and derived the catalog test from clap. REQ-API-012-A moved health, assess, and freshness into src/health.rs (compute_health, compute_assess, compute_freshness returning serializable reports, with shared git and drift-count helpers); the CLI only renders them, and MCP exposes lattice_health, lattice_assess, lattice_freshness (25 tools). Old and new binaries produced identical text, JSON, and exit codes across 12 cases. Fixed in passing: outside a git repo, git diff --quiet exits 129, which the old code read as lattice changes staged.'
 status: active
-version: 1.0.1
+version: 1.0.3
 created_at: 2026-12-13T18:29:04.772260766+00:00
 created_by: agent:claude
 requested_by: Claude <noreply@anthropic.com>
@@ -11,7 +11,7 @@ meta:
   language: rust
   files:
   - path: src/mcp.rs
-    sha256: 8b70a293ff74f6778dd432a36dd545191267a1311a27ae39c0212d536f5d302e
+    sha256: 936661ead621a51a6165a75858aa9e24162c6bb9e2c5aca06d322b64d8ff4a6e
   - path: src/storage.rs
     sha256: f65201b2e1c99d13721c11478a01df6facf76a80ca0beb6b12f9e2fd404cbc05
   - path: src/capture.rs
@@ -19,16 +19,21 @@ meta:
   - path: src/lint.rs
     sha256: cbec1ad8865c375197e6934c043cdf76f30913b48c4dd8828e79a6cb6058f01b
   - path: src/main.rs
-    sha256: 49aaa5578d2d1f611e4b13ee800d2718fefb1a64121ec9beed053c6e6007e0da
+    sha256: a1f8da4b7aba0e5e6c0a09477a89a18a85edfa1f767c47c8f8437171dc69fee4
+  - path: src/health.rs
+    sha256: e7b79d8d47de37c4feec55f50ec221b3b07beaba148de7e071a302ccf064f5d4
   - path: tests/mcp_cli_consistency_test.rs
-    sha256: e57cdd885fb9b1dfedc7f87dd7768bb1781283079a72852b21dd46e456a234af
+    sha256: 644dc5983fb1e9c736a7ecb8db311fe0e9881b82115f559652f2f4ab9d191762
   test_command: cargo test --test mcp_cli_consistency_test && cargo test --lib mcp
-  verified_at: 2026-12-13T19:27:06.601114380+00:00
+  verified_at: 2026-12-13T19:45:20.216604351+00:00
 edges:
   satisfies:
   - target: REQ-API-012
     version: 1.0.0
-    rationale: tests pass
+    rationale: 'tests pass; files: src/health.rs, src/mcp.rs, tests/mcp_cli_consistency_test.rs'
   - target: REQ-API-012-B
     version: 1.0.0
-    rationale: 'tests pass; files: src/main.rs'
+    rationale: 'tests pass; files: src/health.rs, src/mcp.rs, tests/mcp_cli_consistency_test.rs'
+  - target: REQ-API-012-A
+    version: 1.0.0
+    rationale: 'tests pass; files: src/health.rs, src/mcp.rs, tests/mcp_cli_consistency_test.rs'
