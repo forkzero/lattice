@@ -1,0 +1,39 @@
+id: THX-PORTABLE-AGENT-PACKAGING
+type: thesis
+title: Agent Integrations Should Target Open Cross-Vendor Standards With Thin Per-Harness Adapters
+body: |-
+  The layers lattice integrates through have become vendor-neutral standards under the Agentic AI Foundation: AGENTS.md (instructions), MCP (tools), Agent Skills (SKILL.md, integrated by 70+ platforms per Anthropic), and Agent Plugins 1.0 (packaging of skills plus MCP config, backed by OpenAI, Microsoft, AWS, Google, Cursor, GitHub, and Vercel per press reports). Claude Code, Codex, Gemini CLI, Cursor, and Copilot each ship a plugin or extension unit that bundles skills, MCP servers, and hooks, and each updates it through the harness.
+
+  Two things are still not portable: skill discovery paths (.claude/skills, .agents/skills, .github/skills) and hook formats and event names, which differ per harness.
+
+  So lattice should ship one package built on the open standards (skill, product-owner agent, MCP server config) with thin per-harness adapters for hooks and install paths, rather than a Claude-Code-only integration or copying files into the user's repository. Copying files has a concrete cost: lattice's own skill auto-update rewrites tracked files and leaves the working tree dirty. Harness-managed plugins avoid that.
+
+  Risk: Agent Plugins 1.0 is new and adoption beyond its founders is unproven. Mitigation: keep the standards-based core and treat each harness manifest as a generated adapter.
+status: draft
+version: 1.0.0
+created_at: 2026-12-13T13:13:39.952342261+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  category: technical
+  confidence: 0.7
+edges:
+  supported_by:
+  - target: SRC-AAIF-FOUNDING
+    version: 1.0.0
+  - target: SRC-AAIF-SKILLS
+    version: 1.0.0
+  - target: SRC-AAIF-AGENT-PLUGINS
+    version: 1.0.0
+  - target: SRC-CC-PLUGINS
+    version: 1.0.0
+  - target: SRC-CODEX-CUSTOMIZATION
+    version: 1.0.0
+  - target: SRC-GEMINI-EXTENSIONS
+    version: 1.0.0
+  - target: SRC-COPILOT-CUSTOMIZATION
+    version: 1.0.0
+  extends:
+  - target: THX-SKILL-AWARE-GRAPH
+    version: 1.0.0
+    rationale: Skills are now an open cross-vendor standard, so skill-awareness must be harness-agnostic

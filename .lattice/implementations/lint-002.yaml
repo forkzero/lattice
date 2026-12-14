@@ -10,12 +10,14 @@ requested_by: George Moon <george.moon@gmail.com>
 meta:
   files:
   - path: src/lint.rs
-    sha256: 1b1867040026a5cabe8ea2c5bad8605dbeede70a2bf906a16f7a2e1379169a29
+    sha256: cbec1ad8865c375197e6934c043cdf76f30913b48c4dd8828e79a6cb6058f01b
   test_command: cargo test
-  verified_at: 2026-12-03T21:25:25.314020+00:00
+  verified_at: 2026-12-13T18:29:45.415993610+00:00
 edges:
   satisfies:
   - target: REQ-AGENT-011
     version: 1.0.0
+    rationale: tests pass
   - target: REQ-LINT-001
     version: 1.0.0
+    rationale: tests pass

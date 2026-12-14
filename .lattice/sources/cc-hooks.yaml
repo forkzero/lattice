@@ -1,0 +1,18 @@
+id: SRC-CC-HOOKS
+type: source
+title: Anthropic — Claude Code Hooks Reference
+body: |-
+  Anthropic, Claude Code documentation: Hooks reference (primary vendor source).
+
+  Lifecycle events are grouped by scope. Per session: SessionStart, SessionEnd. Per turn: UserPromptSubmit, Stop, StopFailure, Interrupt. Per tool call inside the agent loop: PreToolUse, PostToolUse. A SessionStart hook can add context for Claude. A PostToolUse hook can annotate or replace a tool's output for Claude. A Stop hook that exits with code 2 keeps Claude from stopping and continues the turn, so it can act as an enforcement gate. The docs recommend pairing hooks with skills, for example a PostToolUse hook that runs a linter and returns errors to Claude.
+
+  Retrieved 2026-12-13 via search excerpts. The full page was not readable from the research session, so check exact event names against the live reference.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.795328814+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://code.claude.com/docs/en/hooks
+  reliability: industry
+  retrieved_at: 2026-12-13

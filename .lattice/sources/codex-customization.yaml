@@ -1,0 +1,18 @@
+id: SRC-CODEX-CUSTOMIZATION
+type: source
+title: OpenAI — Codex Customization (AGENTS.md, Skills, MCP, Plugins, Hooks)
+body: |-
+  OpenAI Codex documentation: customization (primary vendor source).
+
+  Codex layers AGENTS.md (global in ~/.codex, repo root, or nested directories), memories, skills (.agents/skills in a repo, or the user directory, loaded progressively from metadata), MCP servers (config.toml, codex mcp add), plugins (a manifest that points to bundled skills, MCP servers, apps, and hooks), and hooks (separate reference page). The docs note that command hooks from local configuration or plugins are not supported under cloud orchestration.
+
+  Retrieved 2026-12-13 via search excerpts.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.864346685+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://developers.openai.com/codex/concepts/customization
+  reliability: industry
+  retrieved_at: 2026-12-13

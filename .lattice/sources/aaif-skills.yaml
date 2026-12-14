@@ -1,0 +1,18 @@
+id: SRC-AAIF-SKILLS
+type: source
+title: Anthropic — Agent Skills Donated to the Agentic AI Foundation
+body: |-
+  Anthropic announcement: Agent Skills donated to the Agentic AI Foundation (AAIF, Linux Foundation).
+
+  Agent Skills (the SKILL.md format) is an open standard. Anthropic reports that more than 70 platforms, including Cursor, GitHub Copilot, and VS Code, integrated it after December 2025. Secondary sources note the format is portable but discovery paths are not: Claude Code reads .claude/skills, Codex reads .agents/skills, Copilot reads .github/skills (and .claude/skills).
+
+  Retrieved 2026-12-13 via search excerpts.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.821990043+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://www.anthropic.com/news/donating-agent-skills-to-the-agentic-ai-foundation
+  reliability: industry
+  retrieved_at: 2026-12-13

@@ -1,0 +1,18 @@
+id: SRC-AAIF-FOUNDING
+type: source
+title: OpenAI — Agentic AI Foundation (AGENTS.md, MCP, goose)
+body: |-
+  OpenAI announcement: co-founding the Agentic AI Foundation under the Linux Foundation, with Anthropic and Block, supported by Google, Microsoft, AWS, Bloomberg, and Cloudflare (December 2025).
+
+  Founding contributions: AGENTS.md (OpenAI), Model Context Protocol (Anthropic), goose (Block). Purpose: neutral stewardship of open, interoperable agent infrastructure. Relevance: the instruction-file, tool-protocol, and skill layers that lattice integrates through are now vendor-neutral standards.
+
+  Retrieved 2026-12-13 via search excerpts. The MCP contribution is stated on localized OpenAI pages in the results.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.838314262+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://openai.com/index/agentic-ai-foundation/
+  reliability: industry
+  retrieved_at: 2026-12-13

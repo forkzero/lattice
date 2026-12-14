@@ -11,13 +11,14 @@ meta:
   language: rust
   files:
   - path: src/main.rs
-    sha256: e6b06185e945b5a896f8252574099c90a167006f840fe8646fc3e52de21bda9c
+    sha256: a1f8da4b7aba0e5e6c0a09477a89a18a85edfa1f767c47c8f8437171dc69fee4
   test_command: 'cargo test --lib capture::'
-  verified_at: 2026-11-29T19:28:21.709733+00:00
+  verified_at: 2026-12-13T19:45:25.944044626+00:00
 edges:
   satisfies:
   - target: REQ-CAPTURE-003
     version: 1.0.0
+    rationale: tests pass
   reveals_gap_in:
   - target: REQ-CAPTURE-003
     version: 1.0.0

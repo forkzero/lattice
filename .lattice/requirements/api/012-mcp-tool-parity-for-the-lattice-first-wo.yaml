@@ -1,0 +1,43 @@
+id: REQ-API-012
+type: requirement
+title: MCP Tool Parity for the Lattice-First Workflow
+body: |-
+  The MCP server must expose every operation the documented lattice-first workflow needs, so an agent that has only MCP access can follow it.
+
+  Today MCP exposes summary, list, get, drift, resolve, add_requirement, add_implementation, refine, and search. Missing tools: add_source, add_thesis, add_edge, verify, health, assess, plan, edit, and capture (scan, list, add).
+
+  Acceptance criteria:
+  - Each missing operation has an MCP tool with the same semantics and validation as the CLI command.
+  - The CLI/MCP consistency tests (REQ-API-011) cover the new write operations.
+  - `lattice --json` and the MCP tool list are checked against each other in a test, so they cannot diverge again.
+status: draft
+version: 1.0.0
+created_at: 2026-12-13T13:13:59.854752799+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P1
+category: API
+tags:
+- mcp
+- parity
+resolution:
+  status: verified
+  resolved_at: 2026-12-13T19:45:20.229774498+00:00
+  resolved_by: agent:claude-2026-12-13
+edges:
+  derives_from:
+  - target: THX-AGENT-NATIVE-TOOLS
+    version: 1.0.0
+  - target: THX-HARNESS-LIFECYCLE
+    version: 1.0.0
+  depends_on:
+  - target: REQ-API-004
+    version: 2.0.0
+  - target: REQ-API-011
+    version: 1.0.0
+  - target: REQ-API-012-A
+    version: 1.0.0
+    rationale: 'Refinement: design_decision'
+  - target: REQ-API-012-B
+    version: 1.0.0
+    rationale: 'Refinement: missing_requirement'

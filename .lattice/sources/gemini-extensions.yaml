@@ -1,0 +1,18 @@
+id: SRC-GEMINI-EXTENSIONS
+type: source
+title: Google — Gemini CLI Extension Reference
+body: |-
+  Google Gemini CLI documentation: extension reference (primary vendor source).
+
+  An extension packages MCP servers, context files (contextFileName, default GEMINI.md), custom commands, and in newer versions hooks, sub-agents, and agent skills. Extension hooks live in hooks/hooks.json, not in the gemini-extension.json manifest, and use events such as BeforeTool with a matcher, a command, a timeout, and ${extensionPath} substitution. Extension MCP servers merge with user settings, and workspace settings win on conflict.
+
+  Retrieved 2026-12-13 via search excerpts.
+status: active
+version: 1.0.0
+created_at: 2026-12-13T13:13:24.877774575+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://geminicli.com/docs/extensions/reference.md
+  reliability: industry
+  retrieved_at: 2026-12-13

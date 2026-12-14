@@ -1,0 +1,32 @@
+id: REQ-API-012-A
+type: requirement
+title: Extract health, assess, and freshness into library functions before exposing them via MCP
+body: |-
+  The health (about 560 lines), assess (about 180 lines), and freshness logic lives inline in main.rs match arms and prints directly, so MCP cannot call it. Duplicating it in mcp.rs would create a second implementation that drifts. These three must move into library functions that return structured results, used by both the CLI and MCP.
+
+  ## Proposed Resolution
+
+  Add a health module exposing compute_health(root) -> HealthReport, compute_assess(root) -> AssessReport, and compute_freshness(root). The CLI renders text or JSON from these. MCP adds lattice_health and lattice_assess on top. Ship MCP parity for the tools with existing library functions first.
+
+  ---
+  _Gap type: design_decision_
+status: draft
+version: 1.0.0
+created_at: 2026-12-13T18:18:01.322729196+00:00
+created_by: agent:claude-2026-12-13
+requested_by: Claude <noreply@anthropic.com>
+priority: P1
+category: API
+tags:
+- refinement
+- design_decision
+resolution:
+  status: verified
+  resolved_at: 2026-12-13T19:45:20.223739625+00:00
+  resolved_by: agent:claude-2026-12-13
+edges:
+  derives_from:
+  - target: THX-AGENT-NATIVE-TOOLS
+    version: 1.0.0
+  - target: THX-HARNESS-LIFECYCLE
+    version: 1.0.0

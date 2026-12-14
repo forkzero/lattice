@@ -11,13 +11,14 @@ meta:
   language: rust
   files:
   - path: src/mcp.rs
-    sha256: c1248fdce86a7e82c43a04ca90a506a755d9ea9fe9889b0baa842ecd0e02c0a3
+    sha256: 936661ead621a51a6165a75858aa9e24162c6bb9e2c5aca06d322b64d8ff4a6e
   test_command: cargo test
-  verified_at: 2026-12-03T21:25:41.505031+00:00
+  verified_at: 2026-12-13T19:45:26.120245446+00:00
 edges:
   satisfies:
   - target: REQ-API-003
     version: 2.0.0
+    rationale: tests pass
   - target: REQ-API-004
     version: 2.0.0
     rationale: tests pass

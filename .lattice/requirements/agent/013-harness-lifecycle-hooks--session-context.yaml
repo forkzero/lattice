@@ -1,0 +1,34 @@
+id: REQ-AGENT-013
+type: requirement
+title: 'Harness Lifecycle Hooks: Session Context, Edit Relevance, Stop Gate'
+body: |-
+  Lattice must provide a stable `lattice hook <event>` command (JSON on stdin, JSON on stdout) and per-harness hook adapters that call it at three lifecycle points.
+
+  1. session-start (read path): emit a bounded context block (default 2 KB or less) with the lattice summary, contested theses, and drift or open gaps on requirements bound to recently changed files.
+  2. post-edit (relevance): when an edit touches a file bound to an implementation, return the affected requirement IDs and titles to the agent. Use the binding-intersection prefilter (REQ-CAPTURE-002). Write nothing to the graph and create no nominations (THX-MILESTONE-NOMINATION).
+  3. stop (enforcement): run drift and health checks scoped to the affected requirements. Default is to warn. A config flag makes it block the stop (Claude Code exit code 2, or the equivalent in other harnesses).
+
+  Acceptance criteria:
+  - Adapters exist for Claude Code, Codex, Gemini CLI, Cursor, and Copilot, mapping each harness's event names to the three lattice events.
+  - Every hook is deterministic, makes no LLM calls, and finishes in under 1 second on the self-hosted lattice.
+  - If no .lattice/ directory exists, a hook exits 0 and prints nothing.
+status: draft
+version: 1.0.0
+created_at: 2026-12-13T13:13:59.834911300+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P1
+category: AGENT
+tags:
+- hooks
+- harness
+- governance
+edges:
+  derives_from:
+  - target: THX-HARNESS-LIFECYCLE
+    version: 1.0.0
+  depends_on:
+  - target: REQ-AGENT-012
+    version: 1.0.0
+  - target: REQ-CAPTURE-002
+    version: 1.0.0

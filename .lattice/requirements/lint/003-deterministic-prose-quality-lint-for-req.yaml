@@ -1,0 +1,33 @@
+id: REQ-LINT-003
+type: requirement
+title: Deterministic Prose-Quality Lint for Requirement Bodies
+body: |-
+  `lattice lint` must check requirement bodies for language that agents can misread, using deterministic heuristics only (no LLM calls). Agents read requirement bodies as specifications, so vague wording produces confident wrong implementations.
+
+  Checks (warnings, configurable):
+  1. No binding statement: the body has no "must" or "must not" sentence.
+  2. Weak or unmeasurable terms: should, may, might, fast, easy, user-friendly, robust, as appropriate, etc.
+  3. No acceptance criteria: no section or list that states how to verify the requirement.
+  4. Sentence length over 30 words.
+  5. Noun clusters of more than 3 nouns.
+
+  Output per requirement: the findings and a 0-100 score, in text and JSON. Lint does not rewrite text. An agent can use the findings to propose an edit.
+
+  Design precedent: the ASD-STE100 plugin separates a deterministic scorer from model-based rewriting and scores the rewrite with the same engine (SRC-ASD-STE100). Requirements-writing rule sets such as EARS and INCOSE apply the same controlled-language idea.
+status: draft
+version: 1.0.0
+created_at: 2026-12-13T13:13:59.874155609+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P2
+category: LINT
+tags:
+- lint
+- prose
+- controlled-language
+edges:
+  derives_from:
+  - target: THX-PROSE-PRIMARY
+    version: 1.0.0
+  - target: THX-AGENT-NATIVE-TOOLS
+    version: 1.0.0

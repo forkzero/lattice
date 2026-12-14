@@ -8,14 +8,13 @@ use lattice::{
     AddEdgeOptions, AddImplementationOptions, AddMessageOptions, AddRequirementOptions,
     AddSourceOptions, AddThesisOptions, Audience, CURRENT_SCHEMA_VERSION, DiffEntry, DriftSeverity,
     EditNodeOptions, ExportOptions, GapType, HtmlExportOptions, LATTICE_DIR, LatticeData,
-    LintSeverity, NodeMeta, NodeType, Plan, Priority, RefineOptions, RemoveEdgeOptions,
-    ReplaceEdgeOptions, Resolution, ResolveOptions, SchemaCheck, SearchEngine, SearchParams,
-    Status, VerifyOptions, add_edge, add_implementation, add_message, add_requirement, add_source,
-    add_thesis, build_node_index, check_schema_version, compute_file_sha256, edit_node,
-    export_html, export_narrative, find_drift, find_lattice_root, find_node_path, fix_issues,
-    format_diff_markdown, format_entry_text, generate_plan, get_git_user, get_github_pages_url,
-    init_lattice, lattice_diff, lint_lattice, load_all_nodes, load_config, load_node,
-    load_nodes_by_type, refine_requirement, remove_edge, replace_edge, resolve_node, run_git_lines,
+    LintSeverity, Plan, Priority, RefineOptions, RemoveEdgeOptions, ReplaceEdgeOptions, Resolution,
+    ResolveOptions, SchemaCheck, SearchEngine, SearchParams, Status, VerifyOptions, add_edge,
+    add_implementation, add_message, add_requirement, add_source, add_thesis, build_node_index,
+    check_schema_version, edit_node, export_html, export_narrative, find_drift, find_lattice_root,
+    find_node_path, fix_issues, format_diff_markdown, format_entry_text, generate_plan,
+    get_git_user, get_github_pages_url, init_lattice, lattice_diff, lint_lattice, load_all_nodes,
+    load_config, load_nodes_by_type, refine_requirement, remove_edge, replace_edge, resolve_node,
     split_csv, verify_implementation,
 };
 use serde_json::json;
@@ -1035,6 +1034,98 @@ fn get_lattice_root() -> std::path::PathBuf {
         None => {
             eprintln!("{}", "Not in a lattice directory".red());
             process::exit(1);
+        }
+    }
+}
+
+/// Print a report as pretty JSON with keys sorted, matching the `json!` output
+/// these commands produced before their logic moved into `lattice::health`.
+fn print_json_sorted<T: serde::Serialize>(report: &T) {
+    let value = serde_json::to_value(report).expect("report serializes");
+    println!("{}", serde_json::to_string_pretty(&value).unwrap());
+}
+
+fn print_health(report: &lattice::health::HealthReport) {
+    use lattice::health::Verdict;
+
+    let verdict = match report.verdict {
+        Verdict::Pass => "PASS".green().bold(),
+        Verdict::Warn => "WARN".yellow().bold(),
+        Verdict::Fail => "FAIL".red().bold(),
+    };
+    println!("{} {}\n", "HEALTH:".bold(), verdict);
+
+    println!("  {}", "Freshness:".bold());
+    if report.lattice_staged {
+        println!("    {}", "Lattice update staged — credited".green());
+    } else if report.freshness.gap_hours > 0 {
+        println!(
+            "    Lattice is {}h behind code changes",
+            report.freshness.gap_hours
+        );
+    } else {
+        println!("    {}", "Lattice is up to date".green());
+    }
+    println!();
+
+    println!("  {}", "Change Pressure:".bold());
+    println!(
+        "    Contested theses: {}",
+        report.change_pressure.contested_theses
+    );
+    println!("    Drift items: {}", report.change_pressure.drift_items);
+    println!();
+
+    let impact = &report.code_impact;
+    println!("  {}", "Code Impact:".bold());
+    if report.staged_credit() {
+        println!(
+            "    {}",
+            "Lattice update staged — diff coupling cleared".green()
+        );
+    } else {
+        println!(
+            "    {} files changed since last lattice update",
+            impact.total_files_changed
+        );
+        if impact.bound_files_count > 0 {
+            println!(
+                "    {} of {} lattice-tracked files affected",
+                impact.tracked_files_changed, impact.bound_files_count
+            );
+        }
+        for f in &impact.affected_files {
+            println!("      {}", f.yellow());
+        }
+    }
+
+    let lint_issues = report.lint.as_ref().map_or(0, |l| l.issues);
+    if report.lint.is_some() {
+        println!();
+        println!("  {}", "Lint:".bold());
+        if lint_issues > 0 {
+            println!("    {}", format!("{} issues found", lint_issues).red());
+        } else {
+            println!("    {}", "No issues".green());
+        }
+    }
+
+    if report.verdict == Verdict::Fail {
+        println!();
+        if impact.tracked_files_changed > 0 && !report.staged_credit() {
+            println!(
+                "  {}",
+                "Tip: Re-verify bound implementations (lattice verify/edit),".dimmed()
+            );
+            println!(
+                "  {}",
+                "  then stage .lattice/ alongside your code: git add .lattice/".dimmed()
+            );
+        } else if lint_issues > 0 {
+            println!(
+                "  {}",
+                "Tip: Run 'lattice lint --fix' to auto-fix, or address manually.".dimmed()
+            );
         }
     }
 }
@@ -2084,6 +2175,134 @@ fn build_command_catalog() -> serde_json::Value {
                 "related_commands": ["list", "get", "summary"]
             },
             {
+                "name": "capture scan",
+                "description": "Find which requirements a code change touches, using implementation file bindings. Emits a nomination bundle for an agent to evaluate. Read-only.",
+                "parameters": [
+                    param("--staged", "bool", false, "Scan staged files (git diff --cached); for pre-commit hooks"),
+                    param("--since", "string", false, "Scan files changed since this git ref"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ tripped: bool, changed_files: [string], matches: [{ file, implementation, requirements }], requirements: [{ id, title, body }], instructions }",
+                "examples": [
+                    {"command": "lattice capture scan --staged --format json", "explanation": "Nomination bundle for the staged change"},
+                    {"command": "lattice capture scan --since main", "explanation": "Which requirements this branch touches"}
+                ],
+                "related_commands": ["capture add", "capture gate"]
+            },
+            {
+                "name": "capture add",
+                "description": "Stage a nomination (a proposed graph change) in the review inbox outside .lattice/. A human accepts or rejects it. Possible duplicates of existing nodes are flagged.",
+                "parameters": [
+                    param("--kind", "string", true, "new-requirement, reveals-gap-in, challenges, or validates"),
+                    param("--title", "string", true, "Short title"),
+                    param("--body", "string", true, "What changed and why the graph should reflect it"),
+                    param("--target", "string", false, "Target node (edge kinds), or derives-from thesis (new-requirement)"),
+                    param("--priority", "string", false, "Proposed priority for new-requirement: P0, P1, P2"),
+                    param("--category", "string", false, "Proposed category for new-requirement"),
+                    param("--rationale", "string", false, "Why this nomination exists"),
+                    param("--source", "string", false, "Provenance (e.g. pre-commit, a commit sha)"),
+                    param("--created-by", "string", false, "Author (default: agent:claude)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ id, kind, title, body, target?, possible_duplicates?, created_at, created_by }",
+                "examples": [
+                    {"command": "lattice capture add --kind reveals-gap-in --target REQ-API-004 --title \"MCP lacks edit\" --body \"...\"", "explanation": "Propose a gap edge for human review"}
+                ],
+                "related_commands": ["capture list", "capture accept", "capture scan"]
+            },
+            {
+                "name": "capture list",
+                "description": "List nominations waiting for human review.",
+                "parameters": [
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "[{ id, kind, title, body, target?, possible_duplicates? }]",
+                "examples": [
+                    {"command": "lattice capture list", "explanation": "Review the inbox"}
+                ],
+                "related_commands": ["capture show", "capture accept", "capture reject"]
+            },
+            {
+                "name": "capture show",
+                "description": "Show one nomination in full.",
+                "parameters": [
+                    param("id", "string", true, "Nomination ID (e.g. NOM-001)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ id, kind, title, body, target?, rationale?, source?, possible_duplicates? }",
+                "examples": [
+                    {"command": "lattice capture show NOM-001", "explanation": "Read a nomination before deciding"}
+                ],
+                "related_commands": ["capture accept", "capture reject"]
+            },
+            {
+                "name": "capture accept",
+                "description": "Human step: materialize a nomination into the graph and remove it from the inbox. new-requirement needs --id-assign; edge kinds need --from.",
+                "parameters": [
+                    param("id", "string", true, "Nomination ID (e.g. NOM-001)"),
+                    param("--id-assign", "string", false, "Requirement ID to create (new-requirement)"),
+                    param("--from", "string", false, "Node the edge goes from (edge kinds)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ accepted: nomination_id, result: string }",
+                "examples": [
+                    {"command": "lattice capture accept NOM-001 --from IMP-MCP-001", "explanation": "Record a proposed edge from the implementation"},
+                    {"command": "lattice capture accept NOM-002 --id-assign REQ-API-013", "explanation": "Create the proposed requirement"}
+                ],
+                "related_commands": ["capture reject", "capture list"]
+            },
+            {
+                "name": "capture reject",
+                "description": "Human step: drop a nomination from the inbox without changing the graph.",
+                "parameters": [
+                    param("id", "string", true, "Nomination ID (e.g. NOM-001)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ rejected: nomination_id }",
+                "examples": [
+                    {"command": "lattice capture reject NOM-003", "explanation": "Discard a nomination"}
+                ],
+                "related_commands": ["capture accept", "capture list"]
+            },
+            {
+                "name": "capture gate",
+                "description": "Pre-push review: surface unreviewed nominations and drift before code leaves the machine.",
+                "parameters": [
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ pending_nominations: integer, drift_items: integer }",
+                "examples": [
+                    {"command": "lattice capture gate", "explanation": "Run by the pre-push hook"}
+                ],
+                "related_commands": ["capture list", "drift"]
+            },
+            {
+                "name": "capture install-hooks",
+                "description": "Install git pre-commit and pre-push hooks that call capture scan and capture gate.",
+                "parameters": [
+                    param("--force", "bool", false, "Overwrite existing hooks not managed by lattice")
+                ],
+                "output_schema_hint": "text",
+                "examples": [
+                    {"command": "lattice capture install-hooks", "explanation": "Wire capture into this repository's git hooks"}
+                ],
+                "related_commands": ["capture scan", "capture gate"]
+            },
+            {
+                "name": "push",
+                "description": "Upload the lattice to a remote Lattice API (for example the hosted dashboard), with a semantic diff since the last push. Needs an API URL and key from flags, config, or LATTICE_API_URL and LATTICE_API_KEY.",
+                "parameters": [
+                    param("--api-url", "string", false, "API URL (overrides config and LATTICE_API_URL)"),
+                    param("--api-key", "string", false, "API key (overrides config and LATTICE_API_KEY)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ success, project_id, nodes_upserted, edges_replaced, git_sha, diff_entries? }",
+                "examples": [
+                    {"command": "lattice push", "explanation": "Sync the lattice to the configured remote"}
+                ],
+                "related_commands": ["diff", "export"]
+            },
+            {
                 "name": "export",
                 "description": "Export the lattice as a narrative document, JSON data, HTML page, or GitHub Pages site. Use to share lattice state with stakeholders or publish documentation.",
                 "parameters": [
@@ -2185,9 +2404,8 @@ fn command_to_name(cmd: &Commands) -> &'static str {
 /// Dispatch `lattice capture` subcommands (milestone knowledge capture).
 fn handle_capture(cmd: CaptureCommands) {
     use lattice::capture::{
-        HookOutcome, Nomination, NominationKind, accept, add_nomination, changed_files_since,
-        find_duplicates, install_hooks, load_inbox, prefilter, remove_nomination, save_inbox,
-        scan_bundle, staged_files,
+        HookOutcome, Nomination, NominationKind, accept, install_hooks, load_inbox, nominate,
+        prefilter, remove_nomination, save_inbox, scan_bundle, scan_files,
     };
 
     let root = get_lattice_root();
@@ -2198,19 +2416,7 @@ fn handle_capture(cmd: CaptureCommands) {
             since,
             format,
         } => {
-            let changed = if let Some(git_ref) = &since {
-                changed_files_since(&root, git_ref)
-            } else if staged {
-                staged_files(&root)
-            } else {
-                // Default to staged if anything is staged, else working-tree vs HEAD.
-                let s = staged_files(&root);
-                if s.is_empty() {
-                    changed_files_since(&root, "HEAD")
-                } else {
-                    s
-                }
-            };
+            let changed = scan_files(&root, staged, since.as_deref());
 
             let index = build_node_index(&root).unwrap_or_default();
             let nodes: Vec<_> = index.values().collect();
@@ -2260,10 +2466,7 @@ fn handle_capture(cmd: CaptureCommands) {
                 Ok(k) => k,
                 Err(e) => emit_error(&format, "invalid_kind", &e),
             };
-            // Entity resolution: flag existing nodes this may duplicate (REQ-CAPTURE-003-A).
             let index = build_node_index(&root).unwrap_or_default();
-            let dups = find_duplicates(&index, &title, &body);
-            let now = chrono::Utc::now().to_rfc3339();
             let nom = Nomination {
                 id: String::new(),
                 kind,
@@ -2274,12 +2477,13 @@ fn handle_capture(cmd: CaptureCommands) {
                 category,
                 rationale,
                 source,
-                possible_duplicates: (!dups.is_empty()).then(|| dups.clone()),
-                created_at: now,
+                possible_duplicates: None,
+                created_at: chrono::Utc::now().to_rfc3339(),
                 created_by,
             };
-            match add_nomination(&root, nom) {
+            match nominate(&root, &index, nom) {
                 Ok(stored) => {
+                    let dups = stored.possible_duplicates.clone().unwrap_or_default();
                     if format == "json" {
                         println!("{}", serde_json::to_string_pretty(&stored).unwrap());
                     } else {
@@ -2409,6 +2613,7 @@ fn handle_capture(cmd: CaptureCommands) {
         }
 
         CaptureCommands::Reject { id, format } => match remove_nomination(&root, &id) {
+            Ok(Some(n)) if format == "json" => println!("{}", json!({"rejected": n.id})),
             Ok(Some(n)) => println!("{} {}", "Rejected".yellow(), n.id.bold()),
             Ok(None) => emit_error(&format, "not_found", &format!("No nomination '{}'", id)),
             Err(e) => emit_error(&format, "inbox_error", &e),
@@ -3412,35 +3617,10 @@ fn run_command(command: Commands) {
             let priority = priority.map(|p| parse_priority(&p));
 
             let body = if let Some(ref parts) = replace {
-                let old_text = &parts[0];
-                let new_text = &parts[1];
-                let path = match find_node_path(&root, &id) {
-                    Ok(p) => p,
-                    Err(e) => emit_error(&format, "edit_error", &e.to_string()),
-                };
-                let node = match load_node(&path) {
-                    Ok(n) => n,
-                    Err(e) => emit_error(&format, "edit_error", &e.to_string()),
-                };
-                let current_body = node.body;
-                let count = current_body.matches(old_text.as_str()).count();
-                if count == 0 {
-                    emit_error(
-                        &format,
-                        "replace_error",
-                        &format!("'{}' not found in body of {}", old_text, id),
-                    );
-                } else if count > 1 {
-                    emit_error(
-                        &format,
-                        "replace_error",
-                        &format!(
-                            "'{}' occurs {} times in body of {} (must be unique)",
-                            old_text, count, id
-                        ),
-                    );
+                match lattice::storage::replace_unique_in_body(&root, &id, &parts[0], &parts[1]) {
+                    Ok(b) => Some(b),
+                    Err(e) => emit_error(&format, "replace_error", &e.to_string()),
                 }
-                Some(current_body.replacen(old_text, new_text, 1))
             } else {
                 resolve_body(body, body_file)
             };
@@ -4100,288 +4280,15 @@ fn run_command(command: Commands) {
             format,
         } => {
             let root = get_lattice_root();
-
-            // Check if .lattice/ has staged changes (index-aware for pre-commit, #31)
-            let lattice_staged = std::process::Command::new("git")
-                .args(["diff", "--cached", "--quiet", "--", ".lattice/"])
-                .current_dir(&root)
-                .output()
-                .ok()
-                .map(|o| !o.status.success()) // exit 1 = staged changes exist
-                .unwrap_or(false);
-
-            // 1. Freshness: single git call for lattice commit hash + timestamp
-            let lattice_git = std::process::Command::new("git")
-                .args(["log", "-1", "--format=%H %ct", "--", ".lattice/"])
-                .current_dir(&root)
-                .output()
-                .ok()
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                .unwrap_or_default();
-            let (lattice_commit, lattice_ts) = {
-                let parts: Vec<&str> = lattice_git.split_whitespace().collect();
-                if parts.len() == 2 {
-                    (parts[0].to_string(), parts[1].parse::<i64>().ok())
-                } else {
-                    (String::new(), None)
-                }
-            };
-            let code_ts = std::process::Command::new("git")
-                .args([
-                    "log",
-                    "-1",
-                    "--format=%ct",
-                    "--",
-                    ".",
-                    ":!.lattice/",
-                    ":!.claude/",
-                    ":!docs/",
-                    ":!README.md",
-                    ":!CLAUDE.md",
-                    ":!LICENSE",
-                ])
-                .current_dir(&root)
-                .output()
-                .ok()
-                .and_then(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .trim()
-                        .parse::<i64>()
-                        .ok()
-                });
-            // If .lattice/ has staged changes, this commit IS the catch-up (#31)
-            let freshness_gap_hours = if lattice_staged {
-                0
-            } else {
-                match (lattice_ts, code_ts) {
-                    (Some(l), Some(c)) if c > l => (c - l) as u64 / 3600,
-                    _ => 0,
-                }
-            };
-
-            // 2. Load graph once — derive all metrics from the index
-            let index = build_node_index(&root).unwrap_or_default();
-            let all_nodes: Vec<_> = index.values().collect();
-
-            let contested_count = all_nodes
-                .iter()
-                .filter(|n| n.node_type == NodeType::Thesis && n.status == Status::Contested)
-                .count();
-
-            let mut drift_count = 0;
-            for node in &all_nodes {
-                for edge in node.all_edges() {
-                    if let Some(target) = index.get(&edge.target)
-                        && edge.version_or_default() != target.version
-                    {
-                        drift_count += 1;
-                    }
-                }
-            }
-
-            let change_pressure = contested_count + drift_count;
-
-            // 3. Code impact: compare bound file hashes against stored hashes (#54, #55)
-            //    A file is "affected" when its current content hash differs from
-            //    the hash recorded at the last `lattice verify`.
-            let repo_root = &root;
-
-            // Build map: file path → all stored sha256 values (from implementation meta.files)
-            // A file may appear in multiple implementations; we keep all hashes
-            // so we can flag the file as affected if ANY binding is stale.
-            let mut bound_file_hashes: std::collections::HashMap<String, Vec<Option<String>>> =
-                std::collections::HashMap::new();
-            for node in all_nodes
-                .iter()
-                .filter(|n| n.node_type == NodeType::Implementation)
-            {
-                if let Some(NodeMeta::Implementation(meta)) = &node.meta
-                    && let Some(files) = &meta.files
-                {
-                    for f in files {
-                        bound_file_hashes
-                            .entry(f.path.clone())
-                            .or_default()
-                            .push(f.sha256.clone());
-                    }
-                }
-            }
-
-            // Check which bound files have changed content
-            let (tracked_files_changed, total_files_changed, affected_file_names) =
-                if !lattice_commit.is_empty() {
-                    let changed = run_git_lines(
-                        &root,
-                        &[
-                            "diff",
-                            "--name-only",
-                            &lattice_commit,
-                            "--",
-                            ".",
-                            ":!.lattice/",
-                        ],
-                    );
-                    let total = changed.len();
-
-                    // A bound file is affected if ANY implementation binding it
-                    // has a stale or missing hash.
-                    let affected: Vec<String> = changed
-                        .iter()
-                        .filter(|f| {
-                            bound_file_hashes.get(f.as_str()).is_some_and(|hashes| {
-                                let current = compute_file_sha256(&repo_root.join(f));
-                                hashes.iter().any(|stored| match stored {
-                                    Some(hash) => current.as_deref() != Some(hash.as_str()),
-                                    None => true,
-                                })
-                            })
-                        })
-                        .cloned()
-                        .collect();
-                    let tracked = affected.len();
-                    (tracked, total, affected)
-                } else {
-                    (0, 0, Vec::new())
-                };
-
-            // Lattice staged still credits as "diff coupling cleared" for display,
-            // but only when no affected files remain after hash comparison
-            let lattice_staged_credit = lattice_staged && tracked_files_changed == 0;
-
-            // 4. Lint (strict mode only)
-            let lint_issues = if strict {
-                lint_lattice(&root).issues.len()
-            } else {
-                0
-            };
-
-            // Read configurable threshold
-            let config = load_config(&root);
-            let threshold = config.freshness_threshold_hours.unwrap_or(72);
-
-            // Compute verdict:
-            // Strict mode: FAIL on diff-coupled staleness (bound files changed without lattice update)
-            //              and lint issues. Wall-clock staleness alone stays WARN.
-            // Normal mode: FAIL when pressure + signals combine. WARN on any single signal.
-            let verdict = if (strict && (lint_issues > 0 || tracked_files_changed > 0))
-                || (change_pressure > 0
-                    && (tracked_files_changed > 0 || freshness_gap_hours > threshold))
-                || change_pressure > 3
-            {
-                "FAIL"
-            } else if tracked_files_changed > 0
-                || freshness_gap_hours > threshold
-                || change_pressure > 0
-            {
-                "WARN"
-            } else {
-                "PASS"
-            };
+            let report = lattice::health::compute_health(&root, strict);
 
             if is_json(&format) {
-                let mut result = json!({
-                    "verdict": verdict,
-                    "freshness": {
-                        "gap_hours": freshness_gap_hours,
-                    },
-                    "change_pressure": {
-                        "contested_theses": contested_count,
-                        "drift_items": drift_count,
-                        "total": change_pressure,
-                    },
-                    "code_impact": {
-                        "total_files_changed": total_files_changed,
-                        "tracked_files_changed": tracked_files_changed,
-                        "bound_files_count": bound_file_hashes.len(),
-                        "affected_files": affected_file_names,
-                    },
-                    "lattice_staged": lattice_staged,
-                });
-                if strict {
-                    result["lint"] = json!({ "issues": lint_issues });
-                }
-                println!("{}", serde_json::to_string_pretty(&result).unwrap());
+                print_json_sorted(&report);
             } else {
-                let verdict_colored = match verdict {
-                    "PASS" => "PASS".green().bold(),
-                    "WARN" => "WARN".yellow().bold(),
-                    _ => "FAIL".red().bold(),
-                };
-                println!("{} {}\n", "HEALTH:".bold(), verdict_colored);
-
-                println!("  {}", "Freshness:".bold());
-                if lattice_staged {
-                    println!("    {}", "Lattice update staged — credited".green());
-                } else if freshness_gap_hours > 0 {
-                    println!(
-                        "    Lattice is {}h behind code changes",
-                        freshness_gap_hours
-                    );
-                } else {
-                    println!("    {}", "Lattice is up to date".green());
-                }
-                println!();
-
-                println!("  {}", "Change Pressure:".bold());
-                println!("    Contested theses: {}", contested_count);
-                println!("    Drift items: {}", drift_count);
-                println!();
-
-                println!("  {}", "Code Impact:".bold());
-                if lattice_staged_credit {
-                    println!(
-                        "    {}",
-                        "Lattice update staged — diff coupling cleared".green()
-                    );
-                } else {
-                    println!(
-                        "    {} files changed since last lattice update",
-                        total_files_changed
-                    );
-                    if !bound_file_hashes.is_empty() {
-                        println!(
-                            "    {} of {} lattice-tracked files affected",
-                            tracked_files_changed,
-                            bound_file_hashes.len()
-                        );
-                    }
-                    for f in &affected_file_names {
-                        println!("      {}", f.yellow());
-                    }
-                }
-
-                if strict {
-                    println!();
-                    println!("  {}", "Lint:".bold());
-                    if lint_issues > 0 {
-                        println!("    {}", format!("{} issues found", lint_issues).red());
-                    } else {
-                        println!("    {}", "No issues".green());
-                    }
-                }
+                print_health(&report);
             }
 
-            // Print remediation hint on FAIL (text mode only)
-            if verdict == "FAIL" && !is_json(&format) {
-                println!();
-                if tracked_files_changed > 0 && !lattice_staged_credit {
-                    println!(
-                        "  {}",
-                        "Tip: Re-verify bound implementations (lattice verify/edit),".dimmed()
-                    );
-                    println!(
-                        "  {}",
-                        "  then stage .lattice/ alongside your code: git add .lattice/".dimmed()
-                    );
-                } else if lint_issues > 0 {
-                    println!(
-                        "  {}",
-                        "Tip: Run 'lattice lint --fix' to auto-fix, or address manually.".dimmed()
-                    );
-                }
-            }
-
-            if check && verdict == "FAIL" {
+            if check && report.verdict == lattice::health::Verdict::Fail {
                 process::exit(2);
             }
         }
@@ -4395,20 +4302,6 @@ fn run_command(command: Commands) {
             let report = lint_lattice(&root);
 
             if is_json(&format) {
-                let json_issues: Vec<_> = report
-                    .issues
-                    .iter()
-                    .map(|i| {
-                        json!({
-                            "file": i.file.display().to_string(),
-                            "node_id": i.node_id,
-                            "severity": format!("{}", i.severity),
-                            "message": i.message,
-                            "fixable": i.fixable == lattice::lint::Fixable::Yes,
-                        })
-                    })
-                    .collect();
-
                 let mut fixed_msgs = Vec::new();
                 if fix && !report.fixable().is_empty() {
                     fixed_msgs = fix_issues(&root, &report);
@@ -4416,14 +4309,7 @@ fn run_command(command: Commands) {
 
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "errors": report.errors().len(),
-                        "warnings": report.warnings().len(),
-                        "fixable": report.fixable().len(),
-                        "issues": json_issues,
-                        "fixed": fixed_msgs,
-                    }))
-                    .unwrap()
+                    serde_json::to_string_pretty(&report.to_json(&fixed_msgs)).unwrap()
                 );
 
                 if report.has_errors() {
@@ -4484,283 +4370,93 @@ fn run_command(command: Commands) {
             format,
         } => {
             let root = get_lattice_root();
+            let report = lattice::health::compute_freshness(&root, threshold);
 
-            // Index-aware: if .lattice/ has staged changes, credit this commit (#31)
-            let lattice_staged = std::process::Command::new("git")
-                .args(["diff", "--cached", "--quiet", "--", ".lattice/"])
-                .current_dir(&root)
-                .output()
-                .ok()
-                .map(|o| !o.status.success())
-                .unwrap_or(false);
-
-            if lattice_staged {
-                if is_json(&format) {
+            if is_json(&format) {
+                print_json_sorted(&report);
+            } else if report.lattice_staged {
+                println!(
+                    "{}",
+                    "Fresh: lattice update staged — credited for this commit".green()
+                );
+            } else if let Some(err) = &report.error {
+                let line = if report.stale {
+                    err.yellow()
+                } else {
+                    err.normal()
+                };
+                println!("{}", line);
+            } else if report.code_last_updated.is_none() {
+                println!(
+                    "{}",
+                    format!(
+                        "No code commits found — lattice updated {}",
+                        report.lattice_last_updated.as_deref().unwrap_or("unknown")
+                    )
+                    .green()
+                );
+            } else {
+                let lattice_dt = report.lattice_last_updated.as_deref().unwrap_or("unknown");
+                if report.stale {
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&json!({
-                            "stale": false,
-                            "lattice_staged": true,
-                            "gap_hours": 0,
-                            "threshold_hours": threshold,
-                        }))
-                        .unwrap()
+                        format!(
+                            "STALE: Code updated {} but lattice last updated {} ({} hours ago, threshold: {}h)",
+                            report.code_last_updated.as_deref().unwrap_or("unknown"),
+                            lattice_dt,
+                            report.gap_hours.unwrap_or(0),
+                            threshold
+                        )
+                        .yellow()
                     );
                 } else {
                     println!(
                         "{}",
-                        "Fresh: lattice update staged — credited for this commit".green()
+                        format!(
+                            "Fresh: lattice updated {} — within {}h threshold",
+                            lattice_dt, threshold
+                        )
+                        .green()
                     );
                 }
-                return;
             }
 
-            // Get the most recent commit timestamp touching .lattice/ files
-            let lattice_ts = std::process::Command::new("git")
-                .args(["log", "-1", "--format=%ct", "--", ".lattice/"])
-                .current_dir(&root)
-                .output()
-                .ok()
-                .and_then(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .trim()
-                        .parse::<i64>()
-                        .ok()
-                });
-
-            // Get the most recent commit timestamp touching code files (exclude .lattice/)
-            let code_ts = std::process::Command::new("git")
-                .args([
-                    "log",
-                    "-1",
-                    "--format=%ct",
-                    "--",
-                    ".",
-                    ":!.lattice/",
-                    ":!.claude/",
-                    ":!docs/",
-                    ":!README.md",
-                    ":!CLAUDE.md",
-                    ":!LICENSE",
-                ])
-                .current_dir(&root)
-                .output()
-                .ok()
-                .and_then(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .trim()
-                        .parse::<i64>()
-                        .ok()
-                });
-
-            match (lattice_ts, code_ts) {
-                (Some(lattice), Some(code)) => {
-                    let gap_hours = (code - lattice).max(0) as u64 / 3600;
-                    let stale = code > lattice && gap_hours >= threshold;
-
-                    let lattice_dt = chrono::DateTime::from_timestamp(lattice, 0)
-                        .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
-                        .unwrap_or_else(|| "unknown".to_string());
-                    let code_dt = chrono::DateTime::from_timestamp(code, 0)
-                        .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
-                        .unwrap_or_else(|| "unknown".to_string());
-
-                    if is_json(&format) {
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&json!({
-                                "stale": stale,
-                                "lattice_last_updated": lattice_dt,
-                                "code_last_updated": code_dt,
-                                "gap_hours": gap_hours,
-                                "threshold_hours": threshold,
-                            }))
-                            .unwrap()
-                        );
-                    } else if stale {
-                        println!(
-                            "{}",
-                            format!(
-                                "STALE: Code updated {} but lattice last updated {} ({} hours ago, threshold: {}h)",
-                                code_dt, lattice_dt, gap_hours, threshold
-                            )
-                            .yellow()
-                        );
-                    } else {
-                        println!(
-                            "{}",
-                            format!(
-                                "Fresh: lattice updated {} — within {}h threshold",
-                                lattice_dt, threshold
-                            )
-                            .green()
-                        );
-                    }
-
-                    if check && stale {
-                        process::exit(2);
-                    }
-                }
-                (None, Some(_)) => {
-                    let msg = "No lattice commits found — lattice has never been updated";
-                    if is_json(&format) {
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&json!({
-                                "stale": true,
-                                "error": msg,
-                            }))
-                            .unwrap()
-                        );
-                    } else {
-                        println!("{}", msg.yellow());
-                    }
-                    if check {
-                        process::exit(2);
-                    }
-                }
-                (Some(lattice), None) => {
-                    let lattice_dt = chrono::DateTime::from_timestamp(lattice, 0)
-                        .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
-                        .unwrap_or_else(|| "unknown".to_string());
-                    let msg = format!("No code commits found — lattice updated {}", lattice_dt);
-                    if is_json(&format) {
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&json!({
-                                "stale": false,
-                                "lattice_last_updated": lattice_dt,
-                            }))
-                            .unwrap()
-                        );
-                    } else {
-                        println!("{}", msg.green());
-                    }
-                }
-                (None, None) => {
-                    let msg = "No git history found";
-                    if is_json(&format) {
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&json!({
-                                "stale": false,
-                                "error": msg,
-                            }))
-                            .unwrap()
-                        );
-                    } else {
-                        println!("{}", msg);
-                    }
-                }
+            if check && report.stale {
+                process::exit(2);
             }
         }
 
         Commands::Assess { check, format } => {
             let root = get_lattice_root();
-            let all_nodes = load_all_nodes(&root).unwrap_or_default();
-
-            let contested_theses: Vec<_> = all_nodes
-                .iter()
-                .filter(|n| n.node_type == NodeType::Thesis && n.status == Status::Contested)
-                .collect();
-
-            let theses_with_history: Vec<_> = all_nodes
-                .iter()
-                .filter(|n| {
-                    if let Some(NodeMeta::Thesis(meta)) = &n.meta {
-                        !meta.confidence_history.is_empty()
-                    } else {
-                        false
-                    }
-                })
-                .collect();
-
-            // Find requirements downstream of contested theses
-            let contested_ids: std::collections::HashSet<_> =
-                contested_theses.iter().map(|n| n.id.as_str()).collect();
-            let affected_requirements: Vec<_> = all_nodes
-                .iter()
-                .filter(|n| {
-                    n.node_type == NodeType::Requirement
-                        && n.edges.as_ref().is_some_and(|e| {
-                            e.derives_from.as_ref().is_some_and(|refs| {
-                                refs.iter()
-                                    .any(|r| contested_ids.contains(r.target.as_str()))
-                            })
-                        })
-                })
-                .collect();
-
-            // Use build_node_index to avoid loading all nodes a second time via find_drift
-            let drift_count = build_node_index(&root)
-                .ok()
-                .map(|index| {
-                    let mut count = 0;
-                    for node in index.values() {
-                        for edge in node.all_edges() {
-                            if let Some(target) = index.get(&edge.target)
-                                && edge.version_or_default() != target.version
-                            {
-                                count += 1;
-                            }
-                        }
-                    }
-                    count
-                })
-                .unwrap_or(0);
-
-            let message_count = all_nodes
-                .iter()
-                .filter(|n| n.node_type == NodeType::Message)
-                .count();
-
-            let change_pressure = contested_theses.len()
-                + theses_with_history.len()
-                + affected_requirements.len()
-                + drift_count;
+            let report = lattice::health::compute_assess(&root);
 
             if is_json(&format) {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "contested_theses": contested_theses.len(),
-                        "theses_with_confidence_changes": theses_with_history.len(),
-                        "affected_requirements": affected_requirements.len(),
-                        "drift_items": drift_count,
-                        "messages": message_count,
-                        "change_pressure": change_pressure,
-                    }))
-                    .unwrap()
-                );
+                print_json_sorted(&report);
             } else {
                 println!("{}", "CHANGE PRESSURE ASSESSMENT".bold());
                 println!();
-                println!(
-                    "  {:<36} {}",
-                    "Contested theses:".cyan(),
-                    contested_theses.len()
-                );
-                println!(
-                    "  {:<36} {}",
-                    "Theses with confidence changes:".cyan(),
-                    theses_with_history.len()
-                );
-                println!(
-                    "  {:<36} {}",
-                    "Requirements affected by contested:".cyan(),
-                    affected_requirements.len()
-                );
-                println!("  {:<36} {}", "Drift items:".cyan(), drift_count);
-                println!("  {:<36} {}", "Messages:".cyan(), message_count);
+                for (label, value) in [
+                    ("Contested theses:", report.contested_theses),
+                    (
+                        "Theses with confidence changes:",
+                        report.theses_with_confidence_changes,
+                    ),
+                    (
+                        "Requirements affected by contested:",
+                        report.affected_requirements,
+                    ),
+                    ("Drift items:", report.drift_items),
+                    ("Messages:", report.messages),
+                ] {
+                    println!("  {:<36} {}", label.cyan(), value);
+                }
                 println!();
-                if change_pressure > 0 {
+                if report.change_pressure > 0 {
                     println!(
                         "{}",
                         format!(
                             "Change pressure: {} (contested: {}, drift: {})",
-                            change_pressure,
-                            contested_theses.len(),
-                            drift_count
+                            report.change_pressure, report.contested_theses, report.drift_items
                         )
                         .yellow()
                     );
@@ -4769,7 +4465,7 @@ fn run_command(command: Commands) {
                 }
             }
 
-            if check && change_pressure > 0 {
+            if check && report.change_pressure > 0 {
                 process::exit(2);
             }
         }
@@ -5946,49 +5642,53 @@ mod tests {
 
     #[test]
     fn test_catalog_contains_all_commands() {
+        use clap::CommandFactory;
+
         let catalog = build_command_catalog();
-        let commands = catalog["commands"].as_array().unwrap();
-        let names: Vec<&str> = commands
+        let names: Vec<&str> = catalog["commands"]
+            .as_array()
+            .unwrap()
             .iter()
             .map(|c| c["name"].as_str().unwrap())
             .collect();
 
-        // All CLI subcommands must be in the catalog
-        for expected in &[
-            "init",
-            "list",
-            "get",
-            "search",
-            "add requirement",
-            "add thesis",
-            "add source",
-            "add implementation",
-            "add edge",
-            "add message",
-            "remove edge",
-            "replace edge",
-            "resolve",
-            "edit",
-            "verify",
-            "refine",
-            "diff",
-            "drift",
-            "lint",
-            "freshness",
-            "assess",
-            "health",
-            "summary",
-            "plan",
-            "export",
-            "update",
-            "help",
-        ] {
-            assert!(
-                names.contains(expected),
-                "Catalog missing command: {}",
-                expected
-            );
+        // Every leaf subcommand clap knows about, as "parent child" for groups
+        // (add, remove, replace, capture). Derived from the CLI definition so a
+        // new subcommand cannot be left out of the catalog (REQ-API-012-B).
+        let mut expected = Vec::new();
+        for cmd in Cli::command().get_subcommands() {
+            let children: Vec<_> = cmd.get_subcommands().collect();
+            if children.is_empty() {
+                expected.push(cmd.get_name().to_string());
+            } else {
+                for child in children {
+                    expected.push(format!("{} {}", cmd.get_name(), child.get_name()));
+                }
+            }
         }
+
+        // Commands deliberately absent from the catalog, with the reason.
+        const NOT_CATALOGED: &[(&str, &str)] = &[
+            (
+                "mcp",
+                "starts the MCP server; a client launches it, an agent never calls it",
+            ),
+            (
+                "prompt",
+                "prints the CLAUDE.md setup snippet; a one-time setup step",
+            ),
+            ("migrate", "one-time migration of pre-0.2.0 lattices"),
+        ];
+        let missing: Vec<_> = expected
+            .iter()
+            .filter(|e| !names.contains(&e.as_str()))
+            .filter(|e| !NOT_CATALOGED.iter().any(|(n, _)| n == e))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "Catalog missing commands: {:?}",
+            missing
+        );
     }
 
     #[test]
