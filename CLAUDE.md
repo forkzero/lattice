@@ -269,7 +269,7 @@ When told **"release"**, **"bump the release"**, or **"cut a release"**:
 3. **Push** to `origin/main`
 4. **Wait for CI** to pass (use ci-monitor agent)
 5. **Create the release** with `gh release create` using good release notes (see below)
-6. **Monitor the release workflow** (use ci-monitor agent) — it runs CI again, cross-builds 4 platform binaries, deploys pages + install script, and runs e2e verification
+6. **Monitor the release workflow** (use ci-monitor agent) — it runs CI again, cross-builds 5 platform binaries, deploys pages + install script, and runs e2e verification
 
 ### Release Notes
 
@@ -309,7 +309,7 @@ EOF
 
 The `release.yml` workflow triggers on `release: published` and runs:
 1. Full CI (reuses `ci.yml` via `workflow_call`)
-2. Cross-compile for 4 targets (aarch64/x86_64 × macOS/Linux)
+2. Cross-compile for 5 targets (aarch64/x86_64 × macOS/Linux, x86_64 Windows)
 3. Upload binaries + checksums to the GitHub Release
 4. Deploy documentation to GitHub Pages
 5. Deploy install script to S3 (`forkzero.ai/lattice/install.sh`)
