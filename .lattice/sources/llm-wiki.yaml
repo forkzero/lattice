@@ -1,0 +1,13 @@
+id: SRC-LLM-WIKI
+type: source
+title: Karpathy — LLM Wiki (idea file)
+body: 'Andrej Karpathy''s idea file for LLM-maintained personal knowledge bases. Instead of RAG re-deriving answers from raw documents on every query, an LLM incrementally builds a persistent, interlinked markdown wiki between the human and immutable raw sources. Three layers: raw sources (immutable), the wiki (LLM-owned), and a schema file (CLAUDE.md / AGENTS.md) that makes the agent a disciplined maintainer. Three operations: ingest (one source may touch 10-15 pages), query (with the insight that good answers should be filed back into the wiki so explorations compound), and lint (contradictions, stale claims superseded by newer sources, orphans, missing cross-references, data gaps). An index.md catalog suffices to ~100 sources; beyond that, hybrid BM25/vector search. Humans curate sources and ask questions; the LLM does the bookkeeping that makes people abandon wikis. Relevance to Lattice: near one-to-one mapping (sources=raw layer, theses/requirements=wiki, skill+CLAUDE.md=schema, add/search/lint), validating the design; the ''file answers back'' operation has no Lattice equivalent.'
+status: active
+version: 1.0.0
+created_at: 2026-12-18T14:31:01.729202496+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
+  reliability: blog
+  retrieved_at: 2026-12-18

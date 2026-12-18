@@ -1,0 +1,27 @@
+id: THX-KNOWLEDGE-LIFECYCLE
+type: thesis
+title: Curated Knowledge Needs a Reviewable Lifecycle, Not Automatic Decay
+body: |-
+  Curated knowledge decays in ways version-bound edges alone do not catch. A thesis can stay internally consistent while its sources age, newer evidence quietly contradicts it, or the most useful synthesis lives only in a chat transcript. LLM-maintained knowledge systems (Karpathy's LLM Wiki, LLM Wiki v2, agentmemory) handle this with a lifecycle: time-based staleness, reinforcement, supersession on contradiction, and filing good answers back as new knowledge.
+
+  Lattice should adopt the lifecycle but not the automation. Signals are computed deterministically and surfaced for review (health warnings, capture nominations); they never silently change confidence values, rewrite nodes, or evict history. Automatic decay and eviction break version-bound traceability and the audit trail that make Lattice useful; flag-for-review preserves both while removing the bookkeeping burden that makes humans abandon knowledge bases.
+status: draft
+version: 1.0.0
+created_at: 2026-12-18T14:31:01.769255076+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  category: technical
+  confidence: 0.7
+edges:
+  supported_by:
+  - target: SRC-LLM-WIKI
+    version: 1.0.0
+  - target: SRC-LLM-WIKI-V2
+    version: 1.0.0
+  - target: SRC-AGENTMEMORY
+    version: 1.0.0
+  extends:
+  - target: THX-VERSION-AWARE
+    version: 1.0.0
+    rationale: Adds time and contradiction as staleness signals alongside version drift
