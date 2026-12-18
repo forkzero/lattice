@@ -24,3 +24,6 @@ edges:
     version: 1.0.0
   - target: SRC-CONTEXT-ENG-006
     version: 1.0.0
+  - target: SRC-CAFES
+    version: 1.0.0
+    rationale: Peer-venue framework arguing agent outcomes depend on assembled-context quality, which needs structured, maintained knowledge

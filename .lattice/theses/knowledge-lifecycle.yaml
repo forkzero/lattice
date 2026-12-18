@@ -21,6 +21,9 @@ edges:
     version: 1.0.0
   - target: SRC-AGENTMEMORY
     version: 1.0.0
+  - target: SRC-CAFES
+    version: 1.0.0
+    rationale: 'Fidelity property: stale docs, outdated decisions and conflicting sources degrade agent context'
   extends:
   - target: THX-VERSION-AWARE
     version: 1.0.0

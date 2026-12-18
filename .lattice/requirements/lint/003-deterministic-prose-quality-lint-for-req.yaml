@@ -15,11 +15,11 @@ body: |-
 
   Design precedent: the ASD-STE100 plugin separates a deterministic scorer from model-based rewriting and scores the rewrite with the same engine (SRC-ASD-STE100). Requirements-writing rule sets such as EARS and INCOSE apply the same controlled-language idea.
 status: draft
-version: 1.0.0
+version: 1.0.1
 created_at: 2026-12-13T13:13:59.874155609+00:00
 created_by: agent:claude
 requested_by: Claude <noreply@anthropic.com>
-priority: P2
+priority: P1
 category: LINT
 tags:
 - lint

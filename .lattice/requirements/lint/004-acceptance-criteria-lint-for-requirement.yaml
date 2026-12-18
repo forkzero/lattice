@@ -1,0 +1,21 @@
+id: REQ-LINT-004
+type: requirement
+title: Acceptance-criteria lint for requirements
+body: 'lattice lint warns when an active requirement body has no checkable completion condition: no ''Acceptance:'' section or equivalent heading, and no must/shall statement with an observable outcome. Draft requirements are exempt unless --strict is passed. The check is deterministic (no LLM calls) and suppressible per node via a lint allowlist. Addresses CAFE(S) Actionability: an agent must be able to tell when it is done. Acceptance: a fixture active requirement without acceptance criteria produces a warning in text and JSON; adding an Acceptance section clears it; draft requirements are skipped without --strict.'
+status: draft
+version: 1.0.0
+created_at: 2026-12-18T14:52:37.450198558+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P1
+category: LINT
+tags:
+- lint
+- quality
+- cafes
+edges:
+  derives_from:
+  - target: THX-REQUIREMENTS-DURABLE
+    version: 1.0.0
+  - target: THX-AGENT-NATIVE-TOOLS
+    version: 1.0.0
