@@ -241,7 +241,17 @@ Or add to your project's `.mcp.json`:
 }
 ```
 
-**MCP Tools**: `lattice_summary`, `lattice_search`, `lattice_get`, `lattice_list`, `lattice_resolve`, `lattice_add_requirement`, `lattice_drift`
+**MCP Tools** (27, matching the CLI's JSON output):
+
+| Purpose | Tools |
+|---|---|
+| Read | `lattice_summary`, `lattice_list`, `lattice_get`, `lattice_search`, `lattice_context` (focused bundle for one requirement, with `budget`) |
+| Write | `lattice_add_source`, `lattice_add_thesis`, `lattice_add_requirement`, `lattice_add_implementation`, `lattice_add_message`, `lattice_add_edge` (with `confidence` and evidence excerpts), `lattice_remove_edge`, `lattice_replace_edge`, `lattice_edit`, `lattice_refine` |
+| Verify | `lattice_verify`, `lattice_resolve`, `lattice_review`, `lattice_plan` |
+| Health | `lattice_health`, `lattice_assess`, `lattice_freshness`, `lattice_drift`, `lattice_lint` (with `quality`) |
+| Capture | `lattice_capture_scan`, `lattice_capture_add`, `lattice_capture_list` |
+
+`capture accept` and `capture reject` stay CLI-only by design: agents nominate changes, and a person decides what enters the graph. Edges an agent adds through MCP default to `confidence: inferred`.
 
 ### Manual CLAUDE.md snippet
 
