@@ -3,18 +3,13 @@ type: source
 title: 'CAFE(S): Your Agent Is Only As Good As Its Context (ACM Queue)'
 body: 'Practitioner-research article by authors from DX, Capital One, GitHub, University of Victoria and Google. Argues that the same model performs very differently depending on the context it receives, and that while knowledge management (does information exist), retrieval (can it be found) and context engineering (selecting and assembling it) are established, evaluating the quality of the assembled context itself is not. Proposes five durable properties: Clarity (will the agent interpret it as the author intended; ambiguity silently compounds), Actionability (can the agent proceed and know when it is done), Fidelity (does it accurately represent current reality; stale docs, outdated decisions, conflicting sources), Efficiency (focus and signal-to-noise), and (S)ecurity (is it safe and appropriate for the agent to consume), set apart because its failures make agents unsafe rather than less effective. Presented as a diagnostic framework, not a validated benchmark. Note: only page 1 of the article was read directly (ACM''s site blocks automated access); property definitions are corroborated by the authors'' and publishers'' summaries (getdx.com, research.google). Relevance to Lattice: Fidelity maps to version-bound drift, bound-file hashes, freshness and contested theses (Lattice''s strongest area); Clarity to REQ-LINT-003; Actionability, Efficiency and Security are gaps addressed by REQ-LINT-004, REQ-CLI-032 and REQ-LINT-005.'
 status: active
-version: 1.0.0
+version: 1.0.1
 created_at: 2026-12-18T14:52:37.397335490+00:00
 created_by: agent:claude
 requested_by: Claude <noreply@anthropic.com>
 meta:
   url: https://queue.acm.org/doi/10.1145/3847288
   citations:
-  - Houck
-  - Kanat-Alexander
-  - Kalliamvakou
-  - Storey
-  - Forsgren. ACM Queue 24(5)
-  - 2026. DOI 10.1145/3847288
+  - Houck B; Kanat-Alexander M; Kalliamvakou E; Storey M-A; Forsgren N. ACM Queue 24(5) 2026. DOI 10.1145/3847288
   reliability: industry
   retrieved_at: 2026-12-18

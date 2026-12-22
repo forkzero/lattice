@@ -3,11 +3,13 @@ type: source
 title: agentmemory — Cross-Harness Agent Memory Server
 body: 'Open-source implementation of the LLM Wiki v2 ideas: a local memory server reached through native plugins and hooks for ~20 agent harnesses (Claude Code with 12 hooks, Codex, Gemini CLI, Cursor, Copilot and others) plus an MCP server with 48-54 tools and REST. Captures coding sessions automatically via hooks with secret scrubbing; recalls within a token budget using BM25, optional embeddings and graph matches; runs LLM-driven 4-tier consolidation; applies Ebbinghaus-style decay where frequently accessed memories strengthen and stale ones auto-evict; detects contradictions; keeps superseded versions in a version chain but drops them from search indexes. Relevance to Lattice: strong evidence that distribution breadth (per-harness plugins, hooks, an agent catalog) drives adoption (supports REQ-AGENT-012/013). Its automatic session capture and auto-eviction are the opposite of Lattice''s curated, nominate-not-commit model and challenge THX-MILESTONE-NOMINATION.'
 status: active
-version: 1.0.0
+version: 1.0.1
 created_at: 2026-12-18T14:31:01.755328935+00:00
 created_by: agent:claude
 requested_by: Claude <noreply@anthropic.com>
-meta: {}
+meta:
+  url: https://github.com/rohitg00/agentmemory
+  reliability: blog
 edges:
   challenges:
   - target: THX-MILESTONE-NOMINATION

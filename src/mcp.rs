@@ -590,6 +590,13 @@ impl LatticeServer {
             category: p.category,
             files: p.files,
             test_command: p.test_command,
+            url: p.url,
+            reliability: p
+                .reliability
+                .as_deref()
+                .map(|r| parse_enum("reliability", r))
+                .transpose()?,
+            citations: p.citations,
         };
         let path = edit_node(&self.root, options).map_err(|e| e.to_string())?;
         Ok(written(&p.id, &path))
@@ -911,6 +918,12 @@ struct EditParams {
     files: Option<Vec<String>>,
     #[serde(default)]
     test_command: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    reliability: Option<String>,
+    #[serde(default)]
+    citations: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1352,7 +1365,10 @@ fn get_tools() -> Vec<Tool> {
                     "tags": list_prop("Replacement tags"),
                     "category": str_prop("New category"),
                     "files": list_prop("Replacement file list (implementations)"),
-                    "test_command": str_prop("New test command (implementations)")
+                    "test_command": str_prop("New test command (implementations)"),
+                    "url": str_prop("New URL (sources)"),
+                    "reliability": enum_prop("New reliability (sources)", &["peer_reviewed", "industry", "blog", "unverified"]),
+                    "citations": list_prop("Replacement citations (sources)")
                 }),
                 vec!["id"],
             ),

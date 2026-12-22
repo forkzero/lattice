@@ -286,15 +286,40 @@ pub struct LatticeNode {
 }
 
 /// Union type for node-specific metadata.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Serialized untagged. Deserialization picks the variant from the keys present
+/// rather than by trial order: `ImplementationMeta` and `SourceMeta` have only
+/// optional fields, so trial-order matching read every source's meta as an
+/// (empty) implementation meta and silently dropped `url`, `citations` and
+/// `reliability`, which were then lost on the next rewrite of the file.
+#[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum NodeMeta {
-    // Order matters for #[serde(untagged)]: variants with required fields
-    // must come before variants with all-optional fields to avoid false matches.
     Thesis(ThesisMeta),
     Message(MessageMeta),
     Implementation(ImplementationMeta),
     Source(SourceMeta),
+}
+
+impl<'de> Deserialize<'de> for NodeMeta {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let has = |key: &str| value.get(key).is_some();
+        let meta = if has("category") {
+            NodeMeta::Thesis(serde_json::from_value(value).map_err(D::Error::custom)?)
+        } else if has("persona") {
+            NodeMeta::Message(serde_json::from_value(value).map_err(D::Error::custom)?)
+        } else if ["url", "citations", "reliability", "retrieved_at"]
+            .iter()
+            .any(|k| has(k))
+        {
+            NodeMeta::Source(serde_json::from_value(value).map_err(D::Error::custom)?)
+        } else {
+            NodeMeta::Implementation(serde_json::from_value(value).map_err(D::Error::custom)?)
+        };
+        Ok(meta)
+    }
 }
 
 impl LatticeNode {
@@ -348,3 +373,51 @@ impl LatticeNode {
 
 /// Node index type alias.
 pub type NodeIndex = HashMap<String, LatticeNode>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta_from_yaml(yaml: &str) -> NodeMeta {
+        serde_yaml::from_str(yaml).unwrap()
+    }
+
+    #[test]
+    fn test_source_meta_keeps_url_and_reliability() {
+        let meta = meta_from_yaml("url: https://example.org/a\nreliability: blog\n");
+        match meta {
+            NodeMeta::Source(s) => {
+                assert_eq!(s.url.as_deref(), Some("https://example.org/a"));
+                assert_eq!(s.reliability, Some(Reliability::Blog));
+            }
+            other => panic!("expected source meta, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_source_meta_round_trips_through_yaml() {
+        let yaml = "url: https://example.org/a\ncitations:\n- A. Author 2026\n";
+        let meta = meta_from_yaml(yaml);
+        let again: NodeMeta = serde_yaml::from_str(&serde_yaml::to_string(&meta).unwrap()).unwrap();
+        assert!(
+            matches!(again, NodeMeta::Source(ref s) if s.citations.as_ref().map(|c| c.len()) == Some(1))
+        );
+    }
+
+    #[test]
+    fn test_other_meta_variants_still_detected() {
+        assert!(matches!(
+            meta_from_yaml("category: technical\n"),
+            NodeMeta::Thesis(_)
+        ));
+        assert!(matches!(
+            meta_from_yaml("persona: cto\n"),
+            NodeMeta::Message(_)
+        ));
+        assert!(matches!(
+            meta_from_yaml("files:\n- path: src/a.rs\n"),
+            NodeMeta::Implementation(_)
+        ));
+        assert!(matches!(meta_from_yaml("{}"), NodeMeta::Implementation(_)));
+    }
+}

@@ -787,6 +787,7 @@ pub fn resolve_node(root: &Path, options: ResolveOptions) -> Result<PathBuf, Sto
 }
 
 /// Options for editing an existing node.
+#[derive(Default)]
 pub struct EditNodeOptions {
     pub node_id: String,
     pub title: Option<String>,
@@ -798,6 +799,12 @@ pub struct EditNodeOptions {
     pub category: Option<String>,
     pub files: Option<Vec<String>>,
     pub test_command: Option<String>,
+    /// Source URL (sources only).
+    pub url: Option<String>,
+    /// Source reliability (sources only).
+    pub reliability: Option<crate::types::Reliability>,
+    /// Source citations, replacing existing ones (sources only).
+    pub citations: Option<Vec<String>>,
 }
 
 /// Bump the patch component of a semver version string.
@@ -918,23 +925,9 @@ pub fn edit_node(root: &Path, options: EditNodeOptions) -> Result<PathBuf, Stora
             )));
         }
 
-        // Re-parse meta as ImplementationMeta to work around #[serde(untagged)]
-        // round-trip issue where ImplementationMeta may deserialize as SourceMeta
         let mut impl_meta = match &node.meta {
             Some(NodeMeta::Implementation(im)) => im.clone(),
-            Some(other) => {
-                // Attempt re-parse from the serialized form
-                let val = serde_yaml::to_value(other).unwrap_or_default();
-                serde_yaml::from_value::<crate::types::ImplementationMeta>(val).unwrap_or(
-                    crate::types::ImplementationMeta {
-                        language: None,
-                        files: None,
-                        test_command: None,
-                        verified_at: None,
-                    },
-                )
-            }
-            None => crate::types::ImplementationMeta {
+            _ => crate::types::ImplementationMeta {
                 language: None,
                 files: None,
                 test_command: None,
@@ -972,6 +965,41 @@ pub fn edit_node(root: &Path, options: EditNodeOptions) -> Result<PathBuf, Stora
         }
 
         node.meta = Some(NodeMeta::Implementation(impl_meta));
+    }
+    if options.url.is_some() || options.reliability.is_some() || options.citations.is_some() {
+        if node.node_type != NodeType::Source {
+            return Err(StorageError::InvalidField(
+                "URL, reliability and citations can only be set on source nodes".to_string(),
+            ));
+        }
+        let mut src_meta = match &node.meta {
+            Some(NodeMeta::Source(sm)) => sm.clone(),
+            _ => crate::types::SourceMeta {
+                url: None,
+                citations: None,
+                reliability: None,
+                retrieved_at: None,
+            },
+        };
+        if let Some(url) = options.url
+            && src_meta.url.as_deref() != Some(&url)
+        {
+            src_meta.url = Some(url);
+            changed = true;
+        }
+        if let Some(reliability) = options.reliability
+            && src_meta.reliability.as_ref() != Some(&reliability)
+        {
+            src_meta.reliability = Some(reliability);
+            changed = true;
+        }
+        if let Some(citations) = options.citations
+            && src_meta.citations.as_ref() != Some(&citations)
+        {
+            src_meta.citations = Some(citations);
+            changed = true;
+        }
+        node.meta = Some(NodeMeta::Source(src_meta));
     }
 
     if !changed {
@@ -2414,6 +2442,101 @@ mod tests {
     }
 
     #[test]
+    fn test_edit_source_meta_survives_rewrite() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_lattice(root, false).unwrap();
+        add_source(
+            root,
+            AddSourceOptions {
+                id: "SRC-META-001".to_string(),
+                title: "A source".to_string(),
+                body: "Body".to_string(),
+                url: Some("https://example.org/a".to_string()),
+                citations: None,
+                reliability: Reliability::Blog,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+
+        // A body edit rewrites the file; the source metadata must survive it.
+        let path = edit_node(
+            root,
+            EditNodeOptions {
+                node_id: "SRC-META-001".to_string(),
+                body: Some("New body".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        match load_node(&path).unwrap().meta {
+            Some(NodeMeta::Source(m)) => {
+                assert_eq!(m.url.as_deref(), Some("https://example.org/a"));
+                assert_eq!(m.reliability, Some(Reliability::Blog));
+            }
+            other => panic!("source meta lost: {:?}", other),
+        }
+
+        edit_node(
+            root,
+            EditNodeOptions {
+                node_id: "SRC-META-001".to_string(),
+                url: Some("https://example.org/b".to_string()),
+                reliability: Some(Reliability::Industry),
+                citations: Some(vec!["A. Author 2026".to_string()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let node = load_node(&path).unwrap();
+        assert_eq!(node.version, "1.0.2");
+        match node.meta {
+            Some(NodeMeta::Source(m)) => {
+                assert_eq!(m.url.as_deref(), Some("https://example.org/b"));
+                assert_eq!(m.reliability, Some(Reliability::Industry));
+                assert_eq!(m.citations, Some(vec!["A. Author 2026".to_string()]));
+            }
+            other => panic!("expected source meta, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_edit_url_rejected_on_non_source() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_lattice(root, false).unwrap();
+        add_requirement(
+            root,
+            AddRequirementOptions {
+                id: "REQ-META-001".to_string(),
+                title: "R".to_string(),
+                body: "B".to_string(),
+                priority: crate::types::Priority::P1,
+                category: "TEST".to_string(),
+                tags: None,
+                derives_from: None,
+                depends_on: None,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+        let result = edit_node(
+            root,
+            EditNodeOptions {
+                node_id: "REQ-META-001".to_string(),
+                url: Some("https://example.org".to_string()),
+                ..Default::default()
+            },
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
     fn test_edit_node_title_and_body() {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
@@ -2450,6 +2573,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2497,6 +2623,9 @@ mod tests {
                 category: Some("NEW".to_string()),
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2547,6 +2676,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2592,6 +2724,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2636,6 +2771,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         );
         assert!(result.is_err());
@@ -2683,6 +2821,9 @@ mod tests {
                 category: None,
                 files: Some(vec!["src/new.rs".to_string(), "src/lib.rs".to_string()]),
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2732,6 +2873,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: Some("cargo test -- --run".to_string()),
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2780,6 +2924,9 @@ mod tests {
                 category: None,
                 files: Some(vec!["src/foo.rs".to_string()]),
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         );
         assert!(result.is_err());
@@ -3256,6 +3403,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -3279,6 +3429,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -3345,6 +3498,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();

@@ -20,9 +20,9 @@ edges:
   - target: SRC-LLM-WIKI-V2
     version: 1.0.0
   - target: SRC-AGENTMEMORY
-    version: 1.0.0
+    version: 1.0.1
   - target: SRC-CAFES
-    version: 1.0.0
+    version: 1.0.1
     rationale: 'Fidelity property: stale docs, outdated decisions and conflicting sources degrade agent context'
   - target: SRC-CLAUDE-COOKBOOK-KG
     version: 1.0.0

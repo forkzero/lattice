@@ -204,6 +204,18 @@ enum Commands {
         #[arg(long)]
         test_command: Option<String>,
 
+        /// New URL (sources only)
+        #[arg(long)]
+        url: Option<String>,
+
+        /// New reliability: peer_reviewed, industry, blog, unverified (sources only)
+        #[arg(long)]
+        reliability: Option<String>,
+
+        /// Replacement comma-separated citations (sources only)
+        #[arg(long)]
+        citations: Option<String>,
+
         /// Validate input and show what would change without writing
         #[arg(long)]
         dry_run: bool,
@@ -2009,6 +2021,9 @@ fn build_command_catalog() -> serde_json::Value {
                     param("--category", "string", false, "New category"),
                     param("--files", "string", false, "Comma-separated file paths (replaces existing, implementations only)"),
                     param("--test-command", "string", false, "Test command (implementations only)"),
+                    param("--url", "string", false, "Source URL (sources only)"),
+                    param("--reliability", "string", false, "peer_reviewed, industry, blog, unverified (sources only)"),
+                    param("--citations", "string", false, "Comma-separated citations, replacing existing (sources only)"),
                     param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
                 ],
                 "output_schema_hint": "{ id, title, version, changed_fields[] }",
@@ -3607,11 +3622,16 @@ fn run_command(command: Commands) {
             category,
             files,
             test_command,
+            url,
+            reliability,
+            citations,
             dry_run,
             format,
         } => {
             let root = get_lattice_root();
             let tags = split_csv(tags);
+            let citations = split_csv(citations);
+            let reliability = reliability.map(|r| parse_reliability(&r));
             let files = split_csv(files);
             let status = status.map(|s| parse_status(&s));
             let priority = priority.map(|p| parse_priority(&p));
@@ -3663,6 +3683,9 @@ fn run_command(command: Commands) {
                 category,
                 files,
                 test_command,
+                url,
+                reliability,
+                citations,
             };
 
             match edit_node(&root, options) {
