@@ -458,6 +458,7 @@ fn make_edge_refs(root: &Path, targets: Option<Vec<String>>) -> Option<Vec<EdgeR
                     target,
                     version: Some(version),
                     rationale: None,
+                    ..Default::default()
                 }
             })
             .collect()
@@ -1249,6 +1250,7 @@ pub fn refine_requirement(
         target: sub_id.clone(),
         version: Some("1.0.0".to_string()),
         rationale: Some(format!("Refinement: {}", options.gap_type)),
+        ..Default::default()
     };
     if let Some(deps) = &mut parent_edges.depends_on {
         deps.push(dep_edge);
@@ -1268,6 +1270,7 @@ pub fn refine_requirement(
             target: options.parent_id.clone(),
             version: Some(parent_node.version.clone()),
             rationale: Some(format!("{}: {}", options.gap_type, options.title)),
+            ..Default::default()
         };
         if let Some(gaps) = &mut impl_edges.reveals_gap_in {
             gaps.push(gap_edge);
@@ -1334,11 +1337,16 @@ pub const EDGE_TYPES: &[&str] = &[
 ];
 
 /// Options for adding a standalone edge between two existing nodes.
+#[derive(Default)]
 pub struct AddEdgeOptions {
     pub from_id: String,
     pub edge_type: String,
     pub to_id: String,
     pub rationale: Option<String>,
+    /// Provenance; None leaves an existing value (or the asserted default).
+    pub confidence: Option<crate::types::EdgeConfidence>,
+    /// Evidence record; only for supported_by, challenges and validates.
+    pub evidence: Option<crate::types::EdgeEvidence>,
 }
 
 /// Add an edge from one node to another.
@@ -1355,6 +1363,22 @@ pub fn add_edge(root: &Path, options: AddEdgeOptions) -> Result<PathBuf, Storage
         )));
     }
 
+    if options.evidence.is_some()
+        && !crate::types::EVIDENCE_EDGE_TYPES.contains(&options.edge_type.as_str())
+    {
+        return Err(StorageError::InvalidField(format!(
+            "Evidence can only be attached to {} edges",
+            crate::types::EVIDENCE_EDGE_TYPES.join(", ")
+        )));
+    }
+    if let Some(ev) = &options.evidence
+        && ev.excerpt.trim().is_empty()
+    {
+        return Err(StorageError::InvalidField(
+            "Evidence excerpt must not be empty".to_string(),
+        ));
+    }
+
     // Load target node to capture its current version
     let target_path = find_node_path(root, &options.to_id)?;
     let target_node = load_node(&target_path)?;
@@ -1367,6 +1391,8 @@ pub fn add_edge(root: &Path, options: AddEdgeOptions) -> Result<PathBuf, Storage
         target: options.to_id.clone(),
         version: Some(target_node.version.clone()),
         rationale: options.rationale,
+        confidence: options.confidence,
+        evidence: options.evidence,
     };
 
     let edges = from_node.edges.get_or_insert_with(Edges::default);
@@ -1378,6 +1404,12 @@ pub fn add_edge(root: &Path, options: AddEdgeOptions) -> Result<PathBuf, Storage
                 if let Some(existing) = vec.iter_mut().find(|e| e.target == options.to_id) {
                     existing.version = Some(target_node.version.clone());
                     existing.rationale = new_edge.rationale;
+                    if new_edge.confidence.is_some() {
+                        existing.confidence = new_edge.confidence;
+                    }
+                    if new_edge.evidence.is_some() {
+                        existing.evidence = new_edge.evidence;
+                    }
                 } else {
                     vec.push(new_edge);
                 }
@@ -1608,6 +1640,7 @@ pub fn verify_implementation(root: &Path, options: VerifyOptions) -> Result<Path
         target: options.requirement_id.clone(),
         version: Some(req_node.version.clone()),
         rationale,
+        ..Default::default()
     };
 
     // Update or create the satisfies edge
@@ -2306,6 +2339,7 @@ mod tests {
             edge_type: "reveals_gap_in".to_string(),
             to_id: "REQ-EDGE-001".to_string(),
             rationale: Some("Missing timeout spec".to_string()),
+            ..Default::default()
         };
         let path = add_edge(root, edge_opts).unwrap();
 
@@ -2362,6 +2396,7 @@ mod tests {
                 edge_type: "validates".to_string(),
                 to_id: "REQ-UPS-001".to_string(),
                 rationale: Some("First rationale".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2374,6 +2409,7 @@ mod tests {
                 edge_type: "validates".to_string(),
                 to_id: "REQ-UPS-001".to_string(),
                 rationale: Some("Updated rationale".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2398,6 +2434,7 @@ mod tests {
                 edge_type: "bad_type".to_string(),
                 to_id: "REQ-Y".to_string(),
                 rationale: None,
+                ..Default::default()
             },
         );
         assert!(result.is_err());
@@ -2449,9 +2486,124 @@ mod tests {
                 edge_type: "validates".to_string(),
                 to_id: "NONEXISTENT".to_string(),
                 rationale: None,
+                ..Default::default()
             },
         );
         assert!(result.is_err());
+    }
+
+    fn evidence_fixture(root: &Path) {
+        init_lattice(root, false).unwrap();
+        add_source(
+            root,
+            AddSourceOptions {
+                id: "SRC-EV-001".to_string(),
+                title: "S".to_string(),
+                body: "B".to_string(),
+                url: None,
+                citations: None,
+                reliability: Reliability::Blog,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+        add_thesis(
+            root,
+            AddThesisOptions {
+                id: "THX-EV-001".to_string(),
+                title: "T".to_string(),
+                body: "B".to_string(),
+                category: crate::types::ThesisCategory::Technical,
+                confidence: Some(0.8),
+                supported_by: None,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn test_add_edge_with_evidence_round_trips_and_survives_re_add() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        evidence_fixture(root);
+        let evidence = crate::types::EdgeEvidence {
+            excerpt: "the quote".to_string(),
+            locator: Some("p. 3".to_string()),
+            inferred: true,
+        };
+        add_edge(
+            root,
+            AddEdgeOptions {
+                from_id: "THX-EV-001".to_string(),
+                edge_type: "supported_by".to_string(),
+                to_id: "SRC-EV-001".to_string(),
+                confidence: Some(crate::types::EdgeConfidence::Ambiguous),
+                evidence: Some(evidence.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Re-adding without evidence keeps the stored evidence and confidence.
+        let path = add_edge(
+            root,
+            AddEdgeOptions {
+                from_id: "THX-EV-001".to_string(),
+                edge_type: "supported_by".to_string(),
+                to_id: "SRC-EV-001".to_string(),
+                rationale: Some("why".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let node = load_node(&path).unwrap();
+        let edge = &node.edges.unwrap().supported_by.unwrap()[0];
+        assert_eq!(edge.evidence.as_ref(), Some(&evidence));
+        assert_eq!(
+            edge.confidence,
+            Some(crate::types::EdgeConfidence::Ambiguous)
+        );
+        assert_eq!(edge.rationale.as_deref(), Some("why"));
+    }
+
+    #[test]
+    fn test_add_edge_rejects_evidence_on_non_evidence_edge_and_empty_excerpt() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        evidence_fixture(root);
+        let ev = |excerpt: &str| {
+            Some(crate::types::EdgeEvidence {
+                excerpt: excerpt.to_string(),
+                locator: None,
+                inferred: false,
+            })
+        };
+        let wrong_type = add_edge(
+            root,
+            AddEdgeOptions {
+                from_id: "THX-EV-001".to_string(),
+                edge_type: "extends".to_string(),
+                to_id: "SRC-EV-001".to_string(),
+                evidence: ev("quote"),
+                ..Default::default()
+            },
+        );
+        assert!(wrong_type.is_err());
+        let empty = add_edge(
+            root,
+            AddEdgeOptions {
+                from_id: "THX-EV-001".to_string(),
+                edge_type: "supported_by".to_string(),
+                to_id: "SRC-EV-001".to_string(),
+                evidence: ev("  "),
+                ..Default::default()
+            },
+        );
+        assert!(empty.is_err());
     }
 
     #[test]
@@ -2994,6 +3146,7 @@ mod tests {
                 edge_type: "reveals_gap_in".to_string(),
                 to_id: "REQ-REM-001".to_string(),
                 rationale: Some("test".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -3137,6 +3290,7 @@ mod tests {
                     edge_type: "reveals_gap_in".to_string(),
                     to_id: to.to_string(),
                     rationale: None,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -3206,6 +3360,7 @@ mod tests {
                 edge_type: "reveals_gap_in".to_string(),
                 to_id: "REQ-RPL-001".to_string(),
                 rationale: Some("original".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -3276,6 +3431,7 @@ mod tests {
                 edge_type: "reveals_gap_in".to_string(),
                 to_id: "REQ-RPR-001".to_string(),
                 rationale: Some("keep this".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();

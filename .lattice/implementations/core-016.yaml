@@ -1,0 +1,29 @@
+id: IMP-CORE-016
+type: implementation
+title: Edge confidence and evidence records
+body: 'EdgeReference gains optional confidence (asserted, inferred, ambiguous; absent means asserted; weights 1.0/0.8/0.5) and evidence {excerpt, locator, inferred}. add_edge validates that evidence only goes on supported_by, challenges and validates edges with a non-empty excerpt, and an upsert without new values keeps stored confidence and evidence. CLI: lattice add edge --confidence --evidence-excerpt --evidence-locator --inferred; MCP lattice_add_edge takes the same fields and defaults to inferred. lattice get lists edges carrying evidence or a confidence beneath the edge summary with the excerpt and locator. find_drift reports confidence per item, lists ambiguous edges first and sorts reports deterministically. lattice export -f json --evidence-only keeps only asserted edges with evidence.'
+status: active
+version: 1.0.0
+created_at: 2026-12-22T17:37:24.691000293+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  language: rust
+  files:
+  - path: src/types.rs
+    sha256: 65a6e5d08c39d199e5233098b60d3706680efe57244589333a241191f155398d
+  - path: src/storage.rs
+    sha256: 5de692d20fd8dc9268f2efe4ff357aab04ea0af2309c524dde7174754a8ecf2a
+  - path: src/graph.rs
+    sha256: dfe367445f5d132670139af8d91b220550de073d6bef345344691dc463a03cc5
+  - path: src/main.rs
+    sha256: 8bf9d3b55da667c865b7470598c205d9fcd35a4860ff6f61a778d40a8c8c51f9
+  - path: src/mcp.rs
+    sha256: 8b277245a9c4ea9392c4083da17d4edacf0999ad4f5586d88d37365189a47851
+  test_command: 'cargo test --lib -- types:: graph::tests::test_find_drift storage::tests::test_add_edge && cargo test --test mcp_cli_consistency_test'
+  verified_at: 2026-12-22T17:37:24.721545082+00:00
+edges:
+  satisfies:
+  - target: REQ-CORE-016
+    version: 1.0.3
+    rationale: tests pass

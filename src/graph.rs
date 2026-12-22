@@ -22,6 +22,8 @@ pub struct DriftItem {
     pub bound_version: String,
     pub current_version: String,
     pub severity: DriftSeverity,
+    /// The drifted edge's confidence; ambiguous edges are reviewed first.
+    pub confidence: crate::types::EdgeConfidence,
 }
 
 /// A drift report for a single node.
@@ -87,12 +89,19 @@ pub fn find_drift(root: &Path) -> Result<Vec<DriftReport>, crate::storage::Stora
                         bound_version: bound_version.to_string(),
                         current_version: target_node.version.clone(),
                         severity,
+                        confidence: edge_ref.confidence_or_default(),
                     });
                 }
             }
         }
 
         if !drift_items.is_empty() {
+            // Ambiguous edges first (REQ-CORE-016), then by target for stable output.
+            drift_items.sort_by(|a, b| {
+                is_ambiguous(b)
+                    .cmp(&is_ambiguous(a))
+                    .then_with(|| a.target_id.cmp(&b.target_id))
+            });
             reports.push(DriftReport {
                 node_id: node.id.clone(),
                 node_type: format!("{:?}", node.node_type).to_lowercase(),
@@ -101,7 +110,17 @@ pub fn find_drift(root: &Path) -> Result<Vec<DriftReport>, crate::storage::Stora
         }
     }
 
+    // Nodes with ambiguous drifted edges first, then by ID (index order is random).
+    reports.sort_by(|a, b| {
+        let amb = |r: &DriftReport| r.drift_items.iter().any(is_ambiguous);
+        amb(b).cmp(&amb(a)).then_with(|| a.node_id.cmp(&b.node_id))
+    });
+
     Ok(reports)
+}
+
+fn is_ambiguous(item: &DriftItem) -> bool {
+    item.confidence == crate::types::EdgeConfidence::Ambiguous
 }
 
 /// Traverse the graph starting from a node.
@@ -383,6 +402,7 @@ mod tests {
             target: target.to_string(),
             version: Some(version.to_string()),
             rationale: None,
+            ..Default::default()
         }
     }
 
@@ -730,6 +750,48 @@ mod tests {
         assert_eq!(reports[0].node_id, "REQ-B");
         assert_eq!(reports[0].drift_items[0].target_id, "REQ-A");
         assert_eq!(reports[0].drift_items[0].severity, DriftSeverity::Major);
+    }
+
+    #[test]
+    fn test_find_drift_lists_ambiguous_edges_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let req_dir = root.join(".lattice").join("requirements");
+        std::fs::create_dir_all(&req_dir).unwrap();
+        let node = |id: &str, extra: &str| {
+            format!(
+                "id: {id}\ntype: requirement\ntitle: {id}\nbody: test\nstatus: active\nversion: '2.0.0'\ncreated_at: '2026-01-01'\ncreated_by: test\n{extra}"
+            )
+        };
+        std::fs::write(req_dir.join("t.yaml"), node("REQ-T", "")).unwrap();
+        std::fs::write(req_dir.join("u.yaml"), node("REQ-U", "")).unwrap();
+        // REQ-A (sorts first by ID) has an asserted drifted edge; REQ-Z has an
+        // ambiguous one and must be listed first.
+        std::fs::write(
+            req_dir.join("a.yaml"),
+            node(
+                "REQ-A",
+                "edges:\n  depends_on:\n    - target: REQ-T\n      version: '1.0.0'\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            req_dir.join("z.yaml"),
+            node(
+                "REQ-Z",
+                "edges:\n  depends_on:\n    - target: REQ-T\n      version: '1.0.0'\n    - target: REQ-U\n      version: '1.0.0'\n      confidence: ambiguous\n",
+            ),
+        )
+        .unwrap();
+
+        let reports = find_drift(root).unwrap();
+        let order: Vec<_> = reports.iter().map(|r| r.node_id.as_str()).collect();
+        assert_eq!(order, vec!["REQ-Z", "REQ-A"]);
+        assert_eq!(reports[0].drift_items[0].target_id, "REQ-U");
+        assert_eq!(
+            reports[0].drift_items[0].confidence,
+            crate::types::EdgeConfidence::Ambiguous
+        );
     }
 
     #[test]

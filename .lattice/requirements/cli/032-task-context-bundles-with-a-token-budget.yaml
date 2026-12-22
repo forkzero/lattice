@@ -23,5 +23,5 @@ edges:
   - target: REQ-API-012
     version: 1.0.0
   - target: REQ-CORE-016
-    version: 1.0.1
+    version: 1.0.3
     rationale: Bundles show evidence excerpts on edges

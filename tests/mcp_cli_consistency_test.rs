@@ -439,6 +439,8 @@ fn test_add_thesis_consistency() {
 
 #[test]
 fn test_add_edge_consistency() {
+    // MCP edges default to inferred (agent-created, REQ-CORE-016); the CLI
+    // states it explicitly so both write the same edge.
     assert_cli_mcp_same(
         &[SOURCE, THESIS, REQUIREMENT],
         &[
@@ -452,6 +454,8 @@ fn test_add_edge_consistency() {
             "THX-T-001",
             "--rationale",
             "Spec follows from the claim",
+            "--confidence",
+            "inferred",
         ],
         "lattice_add_edge",
         serde_json::json!({
@@ -459,6 +463,37 @@ fn test_add_edge_consistency() {
             "rationale": "Spec follows from the claim"
         }),
         &["REQ-T-001"],
+    );
+}
+
+#[test]
+fn test_add_evidence_edge_consistency() {
+    assert_cli_mcp_same(
+        &[SOURCE, THESIS],
+        &[
+            "add",
+            "edge",
+            "--from",
+            "THX-T-001",
+            "--edge-type",
+            "supported_by",
+            "--to",
+            "SRC-T-001",
+            "--confidence",
+            "asserted",
+            "--evidence-excerpt",
+            "the exact quote",
+            "--evidence-locator",
+            "section 2",
+            "--inferred",
+        ],
+        "lattice_add_edge",
+        serde_json::json!({
+            "from": "THX-T-001", "edge_type": "supported_by", "to": "SRC-T-001",
+            "confidence": "asserted", "evidence_excerpt": "the exact quote",
+            "evidence_locator": "section 2", "inferred": true
+        }),
+        &["THX-T-001"],
     );
 }
 

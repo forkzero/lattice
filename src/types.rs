@@ -109,17 +109,80 @@ pub enum ThesisCategory {
     Competitive,
 }
 
-/// A version-bound edge reference.
+/// How an edge came to exist (REQ-CORE-016). An absent value means asserted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeConfidence {
+    /// Explicitly created with evidence (weight 1.0).
+    Asserted,
+    /// Derived from analysis, e.g. by an agent (weight 0.8).
+    Inferred,
+    /// Suspected but unconfirmed (weight 0.5); reviewed first.
+    Ambiguous,
+}
+
+impl EdgeConfidence {
+    pub fn weight(self) -> f64 {
+        match self {
+            EdgeConfidence::Asserted => 1.0,
+            EdgeConfidence::Inferred => 0.8,
+            EdgeConfidence::Ambiguous => 0.5,
+        }
+    }
+}
+
+impl std::str::FromStr for EdgeConfidence {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "asserted" => Ok(EdgeConfidence::Asserted),
+            "inferred" => Ok(EdgeConfidence::Inferred),
+            "ambiguous" => Ok(EdgeConfidence::Ambiguous),
+            other => Err(format!(
+                "Invalid confidence '{}': expected asserted, inferred or ambiguous",
+                other
+            )),
+        }
+    }
+}
+
+/// Edge types that may carry an evidence record.
+pub const EVIDENCE_EDGE_TYPES: &[&str] = &["supported_by", "challenges", "validates"];
+
+/// Where in the cited node a claim comes from (REQ-CORE-016).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeEvidence {
+    /// A short verbatim excerpt from the cited node.
+    pub excerpt: String,
+    /// Section, page, URL fragment or file:line where the excerpt appears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locator: Option<String>,
+    /// True when the claim is the author's inference from the excerpt rather
+    /// than something the source states directly.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inferred: bool,
+}
+
+/// A version-bound edge reference.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EdgeReference {
     pub target: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rationale: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<EdgeConfidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EdgeEvidence>,
 }
 
 impl EdgeReference {
+    /// The edge's confidence, treating an absent value as asserted.
+    pub fn confidence_or_default(&self) -> EdgeConfidence {
+        self.confidence.unwrap_or(EdgeConfidence::Asserted)
+    }
+
     pub fn version_or_default(&self) -> &str {
         self.version.as_deref().unwrap_or("1.0.0")
     }
@@ -322,6 +385,59 @@ impl<'de> Deserialize<'de> for NodeMeta {
     }
 }
 
+impl Edges {
+    /// Keep only edges that are asserted and carry an evidence excerpt; drop
+    /// edge types left empty.
+    pub fn retain_evidenced(&mut self) {
+        for refs in [
+            &mut self.supported_by,
+            &mut self.derives_from,
+            &mut self.depends_on,
+            &mut self.satisfies,
+            &mut self.extends,
+            &mut self.reveals_gap_in,
+            &mut self.challenges,
+            &mut self.validates,
+            &mut self.conflicts_with,
+            &mut self.supersedes,
+            &mut self.rebuts,
+            &mut self.concedes,
+            &mut self.grounded_in,
+        ] {
+            if let Some(v) = refs {
+                v.retain(|e| {
+                    e.evidence.is_some() && e.confidence_or_default() == EdgeConfidence::Asserted
+                });
+                if v.is_empty() {
+                    *refs = None;
+                }
+            }
+        }
+    }
+
+    /// Every edge with its type name, in a fixed order.
+    pub fn typed_edges(&self) -> Vec<(&'static str, &Vec<EdgeReference>)> {
+        [
+            ("supported_by", &self.supported_by),
+            ("derives_from", &self.derives_from),
+            ("depends_on", &self.depends_on),
+            ("satisfies", &self.satisfies),
+            ("extends", &self.extends),
+            ("reveals_gap_in", &self.reveals_gap_in),
+            ("challenges", &self.challenges),
+            ("validates", &self.validates),
+            ("conflicts_with", &self.conflicts_with),
+            ("supersedes", &self.supersedes),
+            ("rebuts", &self.rebuts),
+            ("concedes", &self.concedes),
+            ("grounded_in", &self.grounded_in),
+        ]
+        .into_iter()
+        .filter_map(|(name, refs)| refs.as_ref().map(|r| (name, r)))
+        .collect()
+    }
+}
+
 impl LatticeNode {
     /// Get all edge references from this node.
     pub fn all_edges(&self) -> Vec<&EdgeReference> {
@@ -401,6 +517,62 @@ mod tests {
         let again: NodeMeta = serde_yaml::from_str(&serde_yaml::to_string(&meta).unwrap()).unwrap();
         assert!(
             matches!(again, NodeMeta::Source(ref s) if s.citations.as_ref().map(|c| c.len()) == Some(1))
+        );
+    }
+
+    #[test]
+    fn test_retain_evidenced_keeps_only_asserted_edges_with_evidence() {
+        let ev = Some(EdgeEvidence {
+            excerpt: "q".to_string(),
+            locator: None,
+            inferred: false,
+        });
+        let mut edges = Edges {
+            supported_by: Some(vec![
+                EdgeReference {
+                    target: "A".to_string(),
+                    evidence: ev.clone(),
+                    ..Default::default()
+                },
+                EdgeReference {
+                    target: "B".to_string(),
+                    evidence: ev,
+                    confidence: Some(EdgeConfidence::Inferred),
+                    ..Default::default()
+                },
+                EdgeReference {
+                    target: "C".to_string(),
+                    ..Default::default()
+                },
+            ]),
+            derives_from: Some(vec![EdgeReference {
+                target: "D".to_string(),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        };
+        edges.retain_evidenced();
+        let kept: Vec<_> = edges
+            .supported_by
+            .unwrap()
+            .into_iter()
+            .map(|e| e.target)
+            .collect();
+        assert_eq!(kept, vec!["A"]);
+        assert!(edges.derives_from.is_none());
+    }
+
+    #[test]
+    fn test_edge_confidence_parse_and_weight() {
+        assert_eq!(
+            "Ambiguous".parse::<EdgeConfidence>(),
+            Ok(EdgeConfidence::Ambiguous)
+        );
+        assert!("maybe".parse::<EdgeConfidence>().is_err());
+        assert_eq!(EdgeConfidence::Inferred.weight(), 0.8);
+        assert_eq!(
+            EdgeReference::default().confidence_or_default(),
+            EdgeConfidence::Asserted
         );
     }
 

@@ -514,6 +514,7 @@ mod tests {
                             target: t.to_string(),
                             version: Some("1.0.0".to_string()),
                             rationale: None,
+                            ..Default::default()
                         })
                         .collect(),
                 ),

@@ -20,7 +20,7 @@ use crate::storage::{
     load_config, load_nodes_by_type, refine_requirement, remove_edge, replace_edge,
     replace_unique_in_body, resolve_node, verify_implementation,
 };
-use crate::types::{Priority, Resolution, Status, ThesisCategory};
+use crate::types::{EdgeConfidence, EdgeEvidence, Priority, Resolution, Status, ThesisCategory};
 use rmcp::ServiceExt;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
@@ -230,7 +230,8 @@ impl LatticeServer {
                             "target_id": i.target_id,
                             "bound_version": i.bound_version,
                             "current_version": i.current_version,
-                            "severity": format!("{:?}", i.severity).to_lowercase()
+                            "severity": format!("{:?}", i.severity).to_lowercase(),
+                            "confidence": i.confidence
                         })
                     }).collect::<Vec<_>>()
                 })
@@ -534,11 +535,23 @@ impl LatticeServer {
     }
 
     fn add_edge_tool(&self, p: EdgeParams) -> Result<Value, String> {
+        // Agent-created edges default to inferred (REQ-CORE-016).
+        let confidence = match p.confidence.as_deref() {
+            Some(c) => c.parse::<EdgeConfidence>()?,
+            None => EdgeConfidence::Inferred,
+        };
+        let evidence = p.evidence_excerpt.map(|excerpt| EdgeEvidence {
+            excerpt,
+            locator: p.evidence_locator,
+            inferred: p.inferred,
+        });
         let options = AddEdgeOptions {
             from_id: p.from.clone(),
             edge_type: p.edge_type.clone(),
             to_id: p.to.clone(),
             rationale: p.rationale,
+            confidence: Some(confidence),
+            evidence,
         };
         let path = add_edge(&self.root, options).map_err(|e| e.to_string())?;
         Ok(edge_written(&p.from, &p.edge_type, &p.to, &path))
@@ -880,6 +893,14 @@ struct EdgeParams {
     to: String,
     #[serde(default)]
     rationale: Option<String>,
+    #[serde(default)]
+    confidence: Option<String>,
+    #[serde(default)]
+    evidence_excerpt: Option<String>,
+    #[serde(default)]
+    evidence_locator: Option<String>,
+    #[serde(default)]
+    inferred: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1317,13 +1338,18 @@ fn get_tools() -> Vec<Tool> {
         Tool::new(
             "lattice_add_edge",
             "Add a typed, version-bound edge between two existing nodes. If the same edge \
-             exists, its version binding and rationale are updated.",
+             exists, its version binding and rationale are updated. Evidence edges can carry a \
+             verbatim excerpt and locator.",
             make_schema(
                 json!({
                     "from": str_prop("Node ID the edge goes from"),
                     "edge_type": enum_prop("Edge type", crate::storage::EDGE_TYPES),
                     "to": str_prop("Node ID the edge goes to"),
-                    "rationale": str_prop("Why this edge exists")
+                    "rationale": str_prop("Why this edge exists"),
+                    "confidence": enum_prop("Provenance (default for agent-created edges: inferred)", &["asserted", "inferred", "ambiguous"]),
+                    "evidence_excerpt": str_prop("Verbatim excerpt from the target backing this edge (supported_by, challenges, validates)"),
+                    "evidence_locator": str_prop("Where the excerpt appears: section, page, URL fragment, or file:line"),
+                    "inferred": {"type": "boolean", "description": "The claim is inferred from the excerpt rather than stated by it"}
                 }),
                 vec!["from", "edge_type", "to"],
             ),

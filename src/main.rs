@@ -480,6 +480,10 @@ enum Commands {
         /// Base URL for pages export (overrides auto-detected GitHub Pages URL)
         #[arg(long)]
         base_url: Option<String>,
+
+        /// JSON only: keep just edges that are asserted and carry an evidence excerpt
+        #[arg(long)]
+        evidence_only: bool,
     },
 
     /// Milestone knowledge capture — prefilter, nomination inbox, pre-push gate
@@ -756,6 +760,23 @@ enum AddCommands {
         /// Why this edge exists
         #[arg(long)]
         rationale: Option<String>,
+
+        /// Provenance: asserted (default), inferred, or ambiguous
+        #[arg(long)]
+        confidence: Option<String>,
+
+        /// Verbatim excerpt from the target that backs this edge
+        /// (supported_by, challenges, validates only)
+        #[arg(long)]
+        evidence_excerpt: Option<String>,
+
+        /// Where the excerpt appears: section, page, URL fragment, or file:line
+        #[arg(long, requires = "evidence_excerpt")]
+        evidence_locator: Option<String>,
+
+        /// The claim is inferred from the excerpt rather than stated by it
+        #[arg(long, requires = "evidence_excerpt")]
+        inferred: bool,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -1632,6 +1653,38 @@ fn summarize_edges(edges: &lattice::types::Edges) -> Option<String> {
     }
 }
 
+/// One line per edge that carries evidence or a non-default confidence, with
+/// the excerpt and locator indented beneath it (REQ-CORE-016).
+fn edge_evidence_lines(edges: &lattice::types::Edges) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (edge_type, refs) in edges.typed_edges() {
+        for e in refs {
+            if e.evidence.is_none() && e.confidence.is_none() {
+                continue;
+            }
+            let confidence = e
+                .confidence
+                .map(|c| format!(" [{}]", format!("{:?}", c).to_lowercase()))
+                .unwrap_or_default();
+            lines.push(format!("  {} {}{}", edge_type, e.target, confidence));
+            if let Some(ev) = &e.evidence {
+                let stated = if ev.inferred {
+                    "inferred from"
+                } else {
+                    "states"
+                };
+                let locator = ev
+                    .locator
+                    .as_ref()
+                    .map(|l| format!(" ({})", l))
+                    .unwrap_or_default();
+                lines.push(format!("    {}: \"{}\"{}", stated, ev.excerpt, locator));
+            }
+        }
+    }
+    lines
+}
+
 fn build_command_catalog() -> serde_json::Value {
     let param = |name: &str, typ: &str, required: bool, desc: &str| -> serde_json::Value {
         json!({
@@ -1967,13 +2020,18 @@ fn build_command_catalog() -> serde_json::Value {
                     param("--edge-type / --type", "string", true, "Edge type: supported_by, derives_from, depends_on, satisfies, extends, reveals_gap_in, challenges, validates, conflicts_with, supersedes"),
                     param("--to", "string", true, "Target node ID (edge goes TO this node)"),
                     param("--rationale", "string", false, "Why this edge exists"),
+                    param("--confidence", "string", false, "Provenance: asserted (default), inferred, ambiguous"),
+                    param("--evidence-excerpt", "string", false, "Verbatim excerpt from the target backing this edge (supported_by, challenges, validates)"),
+                    param("--evidence-locator", "string", false, "Where the excerpt appears: section, page, URL fragment, or file:line"),
+                    param("--inferred", "bool", false, "The claim is inferred from the excerpt rather than stated by it"),
                     param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
                 ],
                 "output_schema_hint": "{ from, edge_type, to, rationale?, version }",
                 "examples": [
                     {"command": "lattice add edge --from IMP-CLI-001 --type reveals_gap_in --to REQ-CORE-005 --rationale 'Requirement does not specify timeout behavior'", "explanation": "During implementation, you discovered the requirement is underspecified. This feedback edge flags the gap."},
                     {"command": "lattice add edge --from IMP-CLI-001 --type validates --to THX-AGENT-NATIVE-TOOLS --rationale 'CLI confirms structured knowledge is queryable'", "explanation": "Working code confirmed a strategic thesis — positive feedback from implementation to strategy."},
-                    {"command": "lattice add edge --from IMP-CLI-001 --type challenges --to THX-PROSE-PRIMARY --rationale 'Agents prefer JSON over prose'", "explanation": "Implementation evidence contradicts a thesis — signals the thesis may need revision."}
+                    {"command": "lattice add edge --from IMP-CLI-001 --type challenges --to THX-PROSE-PRIMARY --rationale 'Agents prefer JSON over prose'", "explanation": "Implementation evidence contradicts a thesis — signals the thesis may need revision."},
+                    {"command": "lattice add edge --from THX-CONTEXT-INFRA --type supported_by --to SRC-CAFES --evidence-excerpt 'Your agent is only as good as its context' --evidence-locator 'title'", "explanation": "Cite the exact passage that backs a thesis, so citation support can be checked."}
                 ],
                 "related_commands": ["remove edge", "replace edge", "refine"]
             },
@@ -2094,7 +2152,7 @@ fn build_command_catalog() -> serde_json::Value {
                     param("--acknowledge", "string", false, "Node ID to acknowledge drift on (re-snapshots edge versions)"),
                     param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
                 ],
-                "output_schema_hint": "{ drift_detected: bool, items: [{ node_id, edge_type, target_id, bound_version, current_version }] }",
+                "output_schema_hint": "{ drift_detected: bool, items: [{ node_id, edge_type, target_id, bound_version, current_version, confidence }] }",
                 "examples": [
                     {"command": "lattice drift", "explanation": "Check all edges for version drift — shows which nodes have stale bindings"},
                     {"command": "lattice drift --check --format json", "explanation": "Machine-readable drift check — exits non-zero if drift exists (useful in CI)"},
@@ -2345,7 +2403,8 @@ fn build_command_catalog() -> serde_json::Value {
                     param("--title", "string", false, "Document title (default: Lattice)"),
                     param("--include-internal", "bool", false, "Include nodes marked as internal"),
                     param("--output", "string", false, "Output directory for HTML/pages export"),
-                    param("--base-url", "string", false, "Base URL for pages export (overrides auto-detected GitHub Pages URL)")
+                    param("--base-url", "string", false, "Base URL for pages export (overrides auto-detected GitHub Pages URL)"),
+                    param("--evidence-only", "bool", false, "JSON only: keep just asserted edges that carry an evidence excerpt")
                 ],
                 "examples": [
                     {"command": "lattice export", "explanation": "Generate a narrative overview of the lattice for general audiences"},
@@ -3255,15 +3314,33 @@ fn run_command(command: Commands) {
                 edge_type,
                 to,
                 rationale,
+                confidence,
+                evidence_excerpt,
+                evidence_locator,
+                inferred,
                 format,
             } => {
                 let root = get_lattice_root();
+                let confidence = match confidence
+                    .map(|c| c.parse::<lattice::types::EdgeConfidence>())
+                    .transpose()
+                {
+                    Ok(c) => c,
+                    Err(e) => emit_error(&format, "invalid_confidence", &e),
+                };
+                let evidence = evidence_excerpt.map(|excerpt| lattice::types::EdgeEvidence {
+                    excerpt,
+                    locator: evidence_locator,
+                    inferred,
+                });
 
                 let options = AddEdgeOptions {
                     from_id: from.clone(),
                     edge_type: edge_type.clone(),
                     to_id: to.clone(),
                     rationale,
+                    confidence,
+                    evidence,
                 };
 
                 match add_edge(&root, options) {
@@ -3795,6 +3872,7 @@ fn run_command(command: Commands) {
                                             "bound_version": i.bound_version,
                                             "current_version": i.current_version,
                                             "severity": format!("{:?}", i.severity).to_lowercase(),
+                                            "confidence": i.confidence,
                                         })
                                     })
                                     .collect();
@@ -3899,6 +3977,9 @@ fn run_command(command: Commands) {
                                 && let Some(summary) = summarize_edges(edges)
                             {
                                 println!("{}", summary.dimmed());
+                                for line in edge_evidence_lines(edges) {
+                                    println!("{}", line.dimmed());
+                                }
                             }
 
                             println!(
@@ -3927,14 +4008,31 @@ fn run_command(command: Commands) {
             include_internal,
             output,
             base_url,
+            evidence_only,
         } => {
             let root = get_lattice_root();
+
+            if evidence_only && format != "json" {
+                eprintln!(
+                    "{}",
+                    "Error: --evidence-only applies to --format json".red()
+                );
+                process::exit(1);
+            }
 
             if format == "json" {
                 match build_node_index(&root) {
                     Ok(index) => {
                         let config = load_config(&root);
-                        let nodes: Vec<_> = index.values().collect();
+                        let mut nodes: Vec<_> = index.into_values().collect();
+                        nodes.sort_by(|a, b| a.id.cmp(&b.id));
+                        if evidence_only {
+                            for node in &mut nodes {
+                                if let Some(edges) = &mut node.edges {
+                                    edges.retain_evidenced();
+                                }
+                            }
+                        }
                         let output = json!({
                             "project": config.project,
                             "description": config.description,
@@ -5639,6 +5737,7 @@ mod tests {
                 target: "REQ-001".to_string(),
                 version: None,
                 rationale: None,
+                ..Default::default()
             }]),
             ..Default::default()
         };
@@ -5656,17 +5755,20 @@ mod tests {
                     target: "REQ-001".to_string(),
                     version: None,
                     rationale: None,
+                    ..Default::default()
                 },
                 EdgeReference {
                     target: "REQ-002".to_string(),
                     version: None,
                     rationale: None,
+                    ..Default::default()
                 },
             ]),
             challenges: Some(vec![EdgeReference {
                 target: "THX-001".to_string(),
                 version: None,
                 rationale: None,
+                ..Default::default()
             }]),
             ..Default::default()
         };

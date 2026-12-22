@@ -21,4 +21,4 @@ edges:
     version: 1.0.0
   depends_on:
   - target: REQ-CORE-016
-    version: 1.0.1
+    version: 1.0.3
