@@ -1089,6 +1089,12 @@ fn get_tools() -> Vec<Tool> {
             make_schema(json!({}), vec![]),
         ),
         Tool::new(
+            "lattice_review",
+            "Record that a source or thesis was re-read and still holds. Sets reviewed_at \
+             only (no version bump) and clears its review-due warning in lattice_health.",
+            make_schema(json!({ "id": str_prop("Source or thesis ID") }), vec!["id"]),
+        ),
+        Tool::new(
             "lattice_resolve",
             "Update the resolution status of a requirement. Statuses: verified \
              (implemented and tested), blocked (waiting on dependency), deferred \
@@ -1642,6 +1648,12 @@ impl LatticeServer {
             }
             "lattice_get" => self.get(&parse_args::<IdParams>(args)?.id),
             "lattice_drift" => self.drift(),
+            "lattice_review" => {
+                let id = parse_args::<IdParams>(args)?.id;
+                let node =
+                    crate::storage::review_node(&self.root, &id).map_err(|e| e.to_string())?;
+                Ok(json!({"id": node.id, "reviewed_at": node.reviewed_at, "version": node.version}))
+            }
             "lattice_resolve" => {
                 let p: ResolveParams = parse_args(args)?;
                 self.resolve_req(&p.id, &p.status, p.reason.as_deref())
@@ -1709,13 +1721,15 @@ mod tests {
     #[test]
     fn test_get_tools_returns_all_tools() {
         let names = tool_names();
-        assert_eq!(names.len(), 25);
+        assert_eq!(names.len(), 27);
         for expected in [
             "lattice_summary",
             "lattice_list",
             "lattice_get",
             "lattice_drift",
             "lattice_resolve",
+            "lattice_review",
+            "lattice_context",
             "lattice_add_requirement",
             "lattice_add_implementation",
             "lattice_refine",

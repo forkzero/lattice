@@ -10,10 +10,10 @@ requested_by: George Moon <george.moon@gmail.com>
 meta:
   files:
   - path: src/lint.rs
-    sha256: cbec1ad8865c375197e6934c043cdf76f30913b48c4dd8828e79a6cb6058f01b
+    sha256: 5a1e37efa36650751e0c971340ac9d880c256467e47fbad14ff687152775ad75
   - path: src/storage.rs
-    sha256: f65201b2e1c99d13721c11478a01df6facf76a80ca0beb6b12f9e2fd404cbc05
-  verified_at: 2026-12-13T18:29:45.427013143+00:00
+    sha256: ca6169d26e4e1576de7056d3f2d7e72aaa3ba557b2f3fe632dde60ec515d0128
+  verified_at: 2026-12-22T17:56:02.688330002+00:00
 edges:
   satisfies:
   - target: REQ-LINT-002

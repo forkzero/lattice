@@ -40,11 +40,30 @@ fn load_node_yaml(dir: &Path, id: &str) -> serde_yaml::Value {
     panic!("Node {} not found in {}", id, lattice_dir.display());
 }
 
-/// Compare two YAML values, ignoring fields that naturally differ between
-/// CLI and MCP (created_at, created_by, requested_by).
-fn assert_nodes_equivalent(cli_node: &serde_yaml::Value, mcp_node: &serde_yaml::Value) {
-    let ignore_fields = ["created_at", "created_by", "requested_by"];
+/// Drop edge timestamps, which differ between two runs by construction.
+fn strip_edge_timestamps(node: &serde_yaml::Value) -> serde_yaml::Value {
+    let mut node = node.clone();
+    if let Some(edges) = node.get_mut("edges").and_then(|e| e.as_mapping_mut()) {
+        for (_, list) in edges.iter_mut() {
+            for edge in list.as_sequence_mut().into_iter().flatten() {
+                if let Some(m) = edge.as_mapping_mut() {
+                    m.remove("created_at");
+                }
+            }
+        }
+    }
+    node
+}
 
+/// Compare two YAML values, ignoring fields that naturally differ between
+/// CLI and MCP (timestamps, created_by, requested_by).
+fn assert_nodes_equivalent(cli_node: &serde_yaml::Value, mcp_node: &serde_yaml::Value) {
+    let ignore_fields = ["created_at", "reviewed_at", "created_by", "requested_by"];
+
+    let (cli_node, mcp_node) = (
+        strip_edge_timestamps(cli_node),
+        strip_edge_timestamps(mcp_node),
+    );
     let cli_map = cli_node.as_mapping().expect("CLI node should be a mapping");
     let mcp_map = mcp_node.as_mapping().expect("MCP node should be a mapping");
 

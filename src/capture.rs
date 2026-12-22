@@ -547,6 +547,7 @@ mod tests {
 
     fn impl_node(id: &str, files: &[&str], satisfies: &[&str]) -> LatticeNode {
         LatticeNode {
+            reviewed_at: None,
             id: id.to_string(),
             node_type: NodeType::Implementation,
             title: id.to_string(),

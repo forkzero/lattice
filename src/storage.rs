@@ -126,6 +126,9 @@ pub struct LatticeConfig {
     pub schema_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freshness_threshold_hours: Option<u64>,
+    /// Days before a thesis or source is due for review (default 180). REQ-CORE-019.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_window_days: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -491,6 +494,7 @@ pub fn add_requirement(
     };
 
     let node = LatticeNode {
+        reviewed_at: None,
         id: options.id.clone(),
         node_type: NodeType::Requirement,
         title: options.title.clone(),
@@ -535,6 +539,7 @@ pub fn add_thesis(root: &Path, options: AddThesisOptions) -> Result<PathBuf, Sto
     };
 
     let node = LatticeNode {
+        reviewed_at: Some(now.clone()),
         id: options.id.clone(),
         node_type: NodeType::Thesis,
         title: options.title,
@@ -580,6 +585,7 @@ pub fn add_source(root: &Path, options: AddSourceOptions) -> Result<PathBuf, Sto
     let today = now.split('T').next().unwrap_or(&now).to_string();
 
     let node = LatticeNode {
+        reviewed_at: Some(now.clone()),
         id: options.id.clone(),
         node_type: NodeType::Source,
         title: options.title,
@@ -641,6 +647,7 @@ pub fn add_implementation(
     });
 
     let node = LatticeNode {
+        reviewed_at: None,
         id: options.id.clone(),
         node_type: NodeType::Implementation,
         title: options.title,
@@ -705,6 +712,7 @@ pub fn add_message(root: &Path, options: AddMessageOptions) -> Result<PathBuf, S
     };
 
     let node = LatticeNode {
+        reviewed_at: None,
         id: options.id.clone(),
         node_type: NodeType::Message,
         title: options.title,
@@ -1021,10 +1029,34 @@ pub fn edit_node(root: &Path, options: EditNodeOptions) -> Result<PathBuf, Stora
     }
 
     node.version = bump_patch_version(&node.version);
+    if is_reviewable(&node) {
+        node.reviewed_at = Some(chrono::Utc::now().to_rfc3339());
+    }
     // Re-snapshot edge target versions when content changes
     re_snapshot_edges(root, &mut node);
     save_node(&path, &node)?;
     Ok(path)
+}
+
+/// Sources and theses carry a review timestamp (REQ-CORE-019).
+pub fn is_reviewable(node: &LatticeNode) -> bool {
+    matches!(node.node_type, NodeType::Source | NodeType::Thesis)
+}
+
+/// Record that a source or thesis was reviewed and still holds. Only
+/// `reviewed_at` changes: no version bump, no edge re-snapshot (REQ-CORE-019).
+pub fn review_node(root: &Path, node_id: &str) -> Result<LatticeNode, StorageError> {
+    let path = find_node_path(root, node_id)?;
+    let mut node = load_node(&path)?;
+    if !is_reviewable(&node) {
+        return Err(StorageError::InvalidField(format!(
+            "{} is a {:?}; only sources and theses are reviewed",
+            node_id, node.node_type
+        )));
+    }
+    node.reviewed_at = Some(chrono::Utc::now().to_rfc3339());
+    save_node(&path, &node)?;
+    Ok(node)
 }
 
 /// Re-snapshot all edge target versions to their current values.
@@ -1214,6 +1246,7 @@ pub fn refine_requirement(
 
     let now = chrono::Utc::now().to_rfc3339();
     let sub_node = LatticeNode {
+        reviewed_at: None,
         id: sub_id.clone(),
         node_type: NodeType::Requirement,
         title: options.title.clone(),
@@ -1388,6 +1421,7 @@ pub fn add_edge(root: &Path, options: AddEdgeOptions) -> Result<PathBuf, Storage
     let mut from_node = load_node(&from_path)?;
 
     let new_edge = EdgeReference {
+        created_at: Some(chrono::Utc::now().to_rfc3339()),
         target: options.to_id.clone(),
         version: Some(target_node.version.clone()),
         rationale: options.rationale,
@@ -1806,6 +1840,7 @@ mod tests {
         let file = dir.path().join("node.yaml");
 
         let node = crate::types::LatticeNode {
+            reviewed_at: None,
             id: "REQ-RT".to_string(),
             node_type: crate::types::NodeType::Requirement,
             title: "Roundtrip Test".to_string(),

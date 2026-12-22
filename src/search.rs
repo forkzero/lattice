@@ -916,6 +916,7 @@ mod tests {
 
     fn make_node(id: &str, title: &str, body: &str) -> LatticeNode {
         LatticeNode {
+            reviewed_at: None,
             id: id.to_string(),
             node_type: NodeType::Requirement,
             title: title.to_string(),
@@ -1361,6 +1362,7 @@ mod tests {
         init_lattice(dir, false).unwrap();
 
         let req1 = LatticeNode {
+            reviewed_at: None,
             id: "REQ-TEST-001".to_string(),
             node_type: NodeType::Requirement,
             title: "Drift detection for version changes".to_string(),
@@ -1380,6 +1382,7 @@ mod tests {
             edges: None,
         };
         let req2 = LatticeNode {
+            reviewed_at: None,
             id: "REQ-TEST-002".to_string(),
             node_type: NodeType::Requirement,
             title: "Export narrative for stakeholders".to_string(),
@@ -1399,6 +1402,7 @@ mod tests {
             edges: None,
         };
         let req3 = LatticeNode {
+            reviewed_at: None,
             id: "REQ-TEST-003".to_string(),
             node_type: NodeType::Requirement,
             title: "Search and filter nodes".to_string(),

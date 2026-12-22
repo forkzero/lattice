@@ -2,6 +2,9 @@
 //!
 //! Linked requirements: REQ-CLI-001 through REQ-CLI-005, REQ-CORE-009
 
+// The command catalog is one large json! literal.
+#![recursion_limit = "256"]
+
 use clap::{Parser, Subcommand};
 use colored::Colorize;
 use lattice::{
@@ -219,6 +222,16 @@ enum Commands {
         /// Validate input and show what would change without writing
         #[arg(long)]
         dry_run: bool,
+
+        /// Output format (text, json)
+        #[arg(short, long, default_value = "text")]
+        format: String,
+    },
+
+    /// Mark a source or thesis as reviewed and still valid (no version bump)
+    Review {
+        /// Source or thesis ID
+        id: String,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -1164,6 +1177,31 @@ fn print_health(report: &lattice::health::HealthReport) {
         );
     }
 
+    let st = &report.staleness;
+    if st.total > 0 {
+        println!();
+        println!(
+            "  {}",
+            format!("Review due ({}-day window):", st.window_days).bold()
+        );
+        for (label, ids) in [
+            ("not reviewed recently", &st.unreviewed),
+            ("all supporting sources old", &st.stale_sources),
+            ("challenged since last review", &st.challenged_since_review),
+        ] {
+            if !ids.is_empty() {
+                println!(
+                    "    {}",
+                    format!("{} {}: {}", ids.len(), label, ids.join(", ")).yellow()
+                );
+            }
+        }
+        println!(
+            "    {}",
+            "Re-read each and run lattice review <id> if it still holds".dimmed()
+        );
+    }
+
     let lint_issues = report.lint.as_ref().map_or(0, |l| l.issues);
     if report.lint.is_some() {
         println!();
@@ -2081,6 +2119,19 @@ fn build_command_catalog() -> serde_json::Value {
                 "related_commands": ["add edge", "remove edge"]
             },
             {
+                "name": "review",
+                "description": "Record that a source or thesis was re-read and still holds. Sets reviewed_at only: no version bump, so no downstream drift. Clears the review-due warning in lattice health.",
+                "parameters": [
+                    param("id", "string", true, "Source or thesis ID"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ id, reviewed_at, version }",
+                "examples": [
+                    {"command": "lattice review THX-AGENT-NATIVE-TOOLS", "explanation": "The thesis was re-read against current evidence and still stands"}
+                ],
+                "related_commands": ["health", "edit", "get"]
+            },
+            {
                 "name": "resolve",
                 "description": "Set the resolution status of a requirement. Use after verifying an implementation satisfies it, or to mark it blocked/deferred/wontfix.",
                 "parameters": [
@@ -2500,6 +2551,7 @@ fn command_to_name(cmd: &Commands) -> &'static str {
         Commands::Replace { .. } => "replace",
         Commands::List { .. } => "list",
         Commands::Resolve { .. } => "resolve",
+        Commands::Review { .. } => "review",
         Commands::Edit { .. } => "edit",
         Commands::Plan { .. } => "plan",
         Commands::Context { .. } => "context",
@@ -3656,6 +3708,31 @@ fn run_command(command: Commands) {
                     }
                 }
                 Err(e) => emit_error(&format, "load_error", &e.to_string()),
+            }
+        }
+
+        Commands::Review { id, format } => {
+            let root = get_lattice_root();
+            match lattice::storage::review_node(&root, &id) {
+                Ok(node) => {
+                    let at = node.reviewed_at.unwrap_or_default();
+                    if is_json(&format) {
+                        println!(
+                            "{}",
+                            json!({"id": node.id, "reviewed_at": at, "version": node.version})
+                        );
+                    } else {
+                        println!(
+                            "{}",
+                            format!(
+                                "Reviewed {} at {} (version {} unchanged)",
+                                node.id, at, node.version
+                            )
+                            .green()
+                        );
+                    }
+                }
+                Err(e) => emit_error(&format, "review_error", &e.to_string()),
             }
         }
 

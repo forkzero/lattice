@@ -175,6 +175,10 @@ pub struct EdgeReference {
     pub confidence: Option<EdgeConfidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<EdgeEvidence>,
+    /// When the edge was first added; used to tell challenges raised since a
+    /// thesis was last reviewed (REQ-CORE-019). Absent on older edges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
 }
 
 impl EdgeReference {
@@ -322,6 +326,10 @@ pub struct LatticeNode {
     pub created_by: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_by: Option<String>,
+    /// When a source or thesis was last reviewed (REQ-CORE-019). Set on
+    /// creation, edit and `lattice review`; reviewing does not bump the version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_at: Option<String>,
 
     // Optional fields depending on node type
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -11,17 +11,17 @@ meta:
   language: rust
   files:
   - path: src/types.rs
-    sha256: 65a6e5d08c39d199e5233098b60d3706680efe57244589333a241191f155398d
+    sha256: 8a159df866dae724aa70dc8994b3527dd792b9f1efc9bc92a7fa50295b644f02
   - path: src/storage.rs
-    sha256: 5de692d20fd8dc9268f2efe4ff357aab04ea0af2309c524dde7174754a8ecf2a
+    sha256: ca6169d26e4e1576de7056d3f2d7e72aaa3ba557b2f3fe632dde60ec515d0128
   - path: src/graph.rs
-    sha256: dfe367445f5d132670139af8d91b220550de073d6bef345344691dc463a03cc5
+    sha256: 10c02b06e59729ca80754b36ca4de21c04be56a2cc7f7ef32a4d02454afc5dd4
   - path: src/main.rs
-    sha256: 8bf9d3b55da667c865b7470598c205d9fcd35a4860ff6f61a778d40a8c8c51f9
+    sha256: e79a30357fe85b783e08b94b66e2278f94486208ee17d97608e846d11c66b055
   - path: src/mcp.rs
-    sha256: 8b277245a9c4ea9392c4083da17d4edacf0999ad4f5586d88d37365189a47851
+    sha256: 5ddb037c99132c55e1ec5a89d35ef2340fd047c3c2401e14296635fd207a9c11
   test_command: 'cargo test --lib -- types:: graph::tests::test_find_drift storage::tests::test_add_edge && cargo test --test mcp_cli_consistency_test'
-  verified_at: 2026-12-22T17:37:24.721545082+00:00
+  verified_at: 2026-12-22T17:56:02.528468504+00:00
 edges:
   satisfies:
   - target: REQ-CORE-016

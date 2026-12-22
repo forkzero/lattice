@@ -641,6 +641,7 @@ mod tests {
 
     fn make_test_node(id: &str, title: &str) -> LatticeNode {
         LatticeNode {
+            reviewed_at: None,
             id: id.to_string(),
             node_type: NodeType::Requirement,
             title: title.to_string(),

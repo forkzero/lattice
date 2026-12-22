@@ -13,13 +13,13 @@ meta:
   - path: src/context.rs
     sha256: cb2955a71e8e2afb62a6363400a0ddcc244fa2a5fcb3d4065c178b21ff956aab
   - path: src/main.rs
-    sha256: 7ffe0e3e07399e45fddc9778611f75f9c1289ce21d9384404d779d1a17030ce5
+    sha256: e79a30357fe85b783e08b94b66e2278f94486208ee17d97608e846d11c66b055
   - path: src/mcp.rs
-    sha256: 24d448ec35533de01c6cb4365991abb12e62e68a6ccf31aa7c5059f51d2ac347
+    sha256: 5ddb037c99132c55e1ec5a89d35ef2340fd047c3c2401e14296635fd207a9c11
   - path: tests/mcp_cli_consistency_test.rs
-    sha256: 4477fdfbbdfb629fd2a69515c0b6c6e88083aa78d7654d1745243ff0c5c54957
+    sha256: c3150fb6385c81d75f350a53f17129095c62f5214a542884100985379f23fd0a
   test_command: 'cargo test --lib context:: && cargo test --test mcp_cli_consistency_test'
-  verified_at: 2026-12-22T17:41:55.149588546+00:00
+  verified_at: 2026-12-22T17:56:02.905977917+00:00
 edges:
   satisfies:
   - target: REQ-CLI-032
