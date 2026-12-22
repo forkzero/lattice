@@ -1,0 +1,24 @@
+id: REQ-CORE-020
+type: requirement
+title: Citation coverage in lattice health
+body: 'lattice health reports citation coverage: the share of active theses with at least one supported_by edge, the share of those edges that carry an evidence excerpt (REQ-CORE-016), and the share of active requirements with at least one derives_from edge. Thresholds are configurable in .lattice/config.yaml; falling below them is a WARN, not a FAIL. When a source has a locally stored copy, a deterministic check confirms that each evidence excerpt actually occurs in it (whitespace-normalised) and reports excerpts that do not; judging whether an excerpt really supports the claim is left to agents, not the CLI. Acceptance: a fixture with one unsupported active thesis and one excerpt absent from its stored source reports both, in text and JSON and via MCP lattice_health; the overall verdict changes only through the configured thresholds.'
+status: draft
+version: 1.0.0
+created_at: 2026-12-22T14:00:52.690897827+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P2
+category: CORE
+tags:
+- health
+- evidence
+- citations
+edges:
+  derives_from:
+  - target: THX-CONTEXT-INFRA
+    version: 1.0.0
+  - target: THX-KNOWLEDGE-LIFECYCLE
+    version: 1.0.0
+  depends_on:
+  - target: REQ-CORE-016
+    version: 1.0.1

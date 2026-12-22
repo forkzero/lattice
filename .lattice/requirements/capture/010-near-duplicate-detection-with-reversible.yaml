@@ -1,0 +1,24 @@
+id: REQ-CAPTURE-010
+type: requirement
+title: Near-duplicate detection with reversible merge nominations
+body: 'lattice lint reports sources that share a normalised URL. An opt-in check (lint --similar) uses vector search to report node pairs of the same type whose titles and bodies exceed a configurable similarity threshold. Either finding can be staged as a merge nomination in the capture inbox; nothing is merged automatically (REQ-CAPTURE-005). Accepting a merge keeps the surviving node, retargets incoming edges to it, marks the other node superseded with a supersedes edge and the evidence for the merge, and never deletes it, so the merge can be reviewed or reversed. Two nodes with similar names but different meaning must not be merged on name alone. Acceptance: two fixture sources with the same URL are reported and nominated; accepting the nomination leaves both nodes, one marked superseded, with all incoming edges on the survivor and no drift; rejecting it changes nothing.'
+status: draft
+version: 1.0.0
+created_at: 2026-12-22T14:00:52.711787751+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P2
+category: CAPTURE
+tags:
+- lint
+- capture
+- dedup
+edges:
+  derives_from:
+  - target: THX-KNOWLEDGE-LIFECYCLE
+    version: 1.0.0
+  depends_on:
+  - target: REQ-CAPTURE-005
+    version: 1.0.0
+  - target: REQ-API-008
+    version: 1.0.0

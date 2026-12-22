@@ -1,0 +1,13 @@
+id: SRC-CLAUDE-COOKBOOK-KG
+type: source
+title: 'Anthropic — Claude Cookbook: Knowledge Graph Construction with Claude'
+body: 'Anthropic cookbook recipe (capabilities/knowledge_graph, read at commit 6456e20, Dec 2026) that builds a knowledge graph from unstructured text with prompts only: (1) structured-output extraction of typed entities and subject-predicate-object triples per document (Haiku); (2) Claude-driven entity resolution that clusters surface forms using extraction descriptions as context, with named failure modes of silently dropped names and over-merging (Sonnet); (3) a directed multigraph whose edges carry predicate and source document; (4) entity profiles synthesized from all mentions plus graph neighborhood; (5) multi-hop question answering over serialized subgraphs with edge-level citations, contrasted with ungrounded answers; (6) precision/recall against a hand-labeled gold set, with the caveat that relation recall ignoring predicate wording is only an upper bound. Scaling notes: block before resolving, resolve new documents incrementally against the canonical set, re-summarize only when an entity''s source set changes. A widely shared independent infographic of this recipe (''Independent visual guide, fictional example, no benchmark claims'') adds: store evidence excerpts and source location on each edge, distinguish direct statements from inferred claims, keep a reversible merge history, measure citation coverage (supported claims / all claims; check support, not just presence), note that a traversal path is not a causal claim, and compare against direct document search. Relevance to Lattice: validates typed, directed, multi-edge, version-aware structure; motivates evidence on edges (REQ-CORE-016), citation coverage (REQ-CORE-020), near-duplicate merge nominations (REQ-CAPTURE-010), path-labelled context bundles (REQ-CLI-032) and an eval against plain search (REQ-EVAL-005). LLM extraction of raw documents straight into the graph is deliberately not adopted (THX-MILESTONE-NOMINATION).'
+status: active
+version: 1.0.0
+created_at: 2026-12-22T14:00:52.642551984+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://github.com/anthropics/claude-cookbooks/tree/main/capabilities/knowledge_graph
+  reliability: industry
+  retrieved_at: 2026-12-22

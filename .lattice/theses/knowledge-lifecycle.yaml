@@ -24,6 +24,9 @@ edges:
   - target: SRC-CAFES
     version: 1.0.0
     rationale: 'Fidelity property: stale docs, outdated decisions and conflicting sources degrade agent context'
+  - target: SRC-CLAUDE-COOKBOOK-KG
+    version: 1.0.0
+    rationale: Profiles refresh when supporting sources change; superseded decisions and contradictions stay visible
   extends:
   - target: THX-VERSION-AWARE
     version: 1.0.0

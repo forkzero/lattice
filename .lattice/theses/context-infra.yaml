@@ -27,3 +27,6 @@ edges:
   - target: SRC-CAFES
     version: 1.0.0
     rationale: Peer-venue framework arguing agent outcomes depend on assembled-context quality, which needs structured, maintained knowledge
+  - target: SRC-CLAUDE-COOKBOOK-KG
+    version: 1.0.0
+    rationale: Anthropic recipe shows multi-hop, citable answers need typed graph structure that retrieval alone does not provide
