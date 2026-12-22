@@ -633,6 +633,12 @@ impl LatticeServer {
         }))
     }
 
+    fn context(&self, p: ContextParams) -> Result<Value, String> {
+        let bundle = crate::context::build_context(&self.root, &p.id, p.budget)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_value(bundle).map_err(|e| e.to_string())
+    }
+
     fn plan(&self, p: PlanParams) -> Result<Value, String> {
         let index = build_node_index(&self.root).map_err(|e| e.to_string())?;
         let plan = generate_plan(&p.requirements, &index);
@@ -973,6 +979,13 @@ struct VerifyParams {
 #[derive(Debug, Deserialize)]
 struct PlanParams {
     requirements: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ContextParams {
+    id: String,
+    #[serde(default)]
+    budget: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1435,6 +1448,20 @@ fn get_tools() -> Vec<Tool> {
             ),
         ),
         Tool::new(
+            "lattice_context",
+            "Focused context bundle for one requirement: its theses and their sources, the \
+             requirements it depends on, files bound by implementations that satisfy it, and \
+             warnings on that chain. Relationships are direct edges with any evidence excerpt. \
+             budget (approximate tokens) omits lower-priority items and lists their IDs. Read-only.",
+            make_schema(
+                json!({
+                    "id": str_prop("Requirement ID"),
+                    "budget": {"type": "integer", "description": "Approximate token budget"}
+                }),
+                vec!["id"],
+            ),
+        ),
+        Tool::new(
             "lattice_lint",
             "Check the lattice for structural issues: malformed YAML, broken edge references, \
              orphan nodes, duplicate IDs, PII and credentials (errors). With quality, also flag \
@@ -1632,6 +1659,7 @@ impl LatticeServer {
             "lattice_edit" => self.edit(parse_args(args)?),
             "lattice_verify" => self.verify(parse_args(args)?),
             "lattice_plan" => self.plan(parse_args(args)?),
+            "lattice_context" => self.context(parse_args(args)?),
             "lattice_lint" => self.lint(parse_args(args)?),
             "lattice_health" => self.health(parse_args(args)?),
             "lattice_assess" => self.assess(),
@@ -1701,6 +1729,7 @@ mod tests {
             "lattice_edit",
             "lattice_verify",
             "lattice_plan",
+            "lattice_context",
             "lattice_lint",
             "lattice_health",
             "lattice_assess",

@@ -21,5 +21,5 @@ edges:
   - target: REQ-EVAL-001
     version: 1.0.0
   - target: REQ-CLI-032
-    version: 1.0.1
+    version: 1.0.2
     rationale: Compares answers produced with lattice context bundles

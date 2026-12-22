@@ -455,6 +455,21 @@ enum Commands {
         requirements: Vec<String>,
     },
 
+    /// Focused context bundle for one requirement: its theses, sources,
+    /// dependencies, bound files and warnings, as direct edges
+    Context {
+        /// Requirement ID (e.g., REQ-CLI-001)
+        id: String,
+
+        /// Approximate token budget; lower-priority items are omitted and listed by ID
+        #[arg(long)]
+        budget: Option<usize>,
+
+        /// Output format (text, json)
+        #[arg(short, long, default_value = "text")]
+        format: String,
+    },
+
     /// Export to narrative, JSON, HTML, or GitHub Pages
     Export {
         /// Export format (narrative, json, html, pages)
@@ -2267,6 +2282,21 @@ fn build_command_catalog() -> serde_json::Value {
                 "related_commands": ["list", "get", "summary"]
             },
             {
+                "name": "context",
+                "description": "Assemble a focused context bundle for one requirement: the requirement, the theses it derives from and their sources, the requirements it depends on, files bound by implementations that satisfy it, and warnings (drift, contested or deprecated nodes, unverified dependencies). Relationships are listed as direct edges with any evidence excerpt. --budget trims lower-priority items and lists their IDs.",
+                "parameters": [
+                    param("id", "string", true, "Requirement ID"),
+                    param("--budget", "number", false, "Approximate token budget (~4 chars per token)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ requirement, warnings[], paths[{ from, edge_type, to, rationale?, evidence? }], theses[], dependencies[], sources[], files[{ path, implementation }], omitted[], budget?, estimated_tokens }",
+                "examples": [
+                    {"command": "lattice context REQ-CLI-032", "explanation": "Everything an agent needs to implement one requirement, without the rest of the graph"},
+                    {"command": "lattice context REQ-CLI-032 --budget 2000 -f json", "explanation": "Fit the bundle in ~2000 tokens; omitted node IDs are listed for lattice get"}
+                ],
+                "related_commands": ["get", "plan", "search"]
+            },
+            {
                 "name": "capture scan",
                 "description": "Find which requirements a code change touches, using implementation file bindings. Emits a nomination bundle for an agent to evaluate. Read-only.",
                 "parameters": [
@@ -2472,6 +2502,7 @@ fn command_to_name(cmd: &Commands) -> &'static str {
         Commands::Resolve { .. } => "resolve",
         Commands::Edit { .. } => "edit",
         Commands::Plan { .. } => "plan",
+        Commands::Context { .. } => "context",
         Commands::Drift { .. } => "drift",
         Commands::Get { .. } => "get",
         Commands::Export { .. } => "export",
@@ -3802,6 +3833,20 @@ fn run_command(command: Commands) {
                     }
                 }
                 Err(e) => emit_error(&format, "edit_error", &e.to_string()),
+            }
+        }
+
+        Commands::Context { id, budget, format } => {
+            let root = get_lattice_root();
+            match lattice::context::build_context(&root, &id, budget) {
+                Ok(bundle) => {
+                    if is_json(&format) {
+                        print_json_sorted(&bundle);
+                    } else {
+                        print!("{}", lattice::context::render_text(&bundle));
+                    }
+                }
+                Err(e) => emit_error(&format, "context_error", &e.to_string()),
             }
         }
 

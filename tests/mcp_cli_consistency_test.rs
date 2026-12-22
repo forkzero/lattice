@@ -605,7 +605,7 @@ fn test_mcp_tools_cover_cli_catalog() {
 /// Read-only analysis tools must return exactly what the CLI prints as JSON,
 /// since both now come from `lattice::health` (REQ-API-012-A).
 #[test]
-fn test_health_assess_freshness_match_cli_json() {
+fn test_read_only_json_tools_match_cli() {
     let dir = TempDir::new().unwrap();
     init_lattice(dir.path());
     cli(dir.path(), SOURCE);
@@ -613,7 +613,33 @@ fn test_health_assess_freshness_match_cli_json() {
     cli(dir.path(), REQUIREMENT);
     cli(dir.path(), &["edit", "THX-T-001", "--status", "contested"]);
 
+    cli(
+        dir.path(),
+        &[
+            "add",
+            "edge",
+            "--from",
+            "THX-T-001",
+            "--edge-type",
+            "supported_by",
+            "--to",
+            "SRC-T-001",
+            "--evidence-excerpt",
+            "a quote",
+        ],
+    );
+
     for (cli_args, tool, args) in [
+        (
+            vec!["context", "REQ-T-001", "-f", "json"],
+            "lattice_context",
+            serde_json::json!({"id": "REQ-T-001"}),
+        ),
+        (
+            vec!["context", "REQ-T-001", "--budget", "40", "-f", "json"],
+            "lattice_context",
+            serde_json::json!({"id": "REQ-T-001", "budget": 40}),
+        ),
         (
             vec!["health", "--strict", "-f", "json"],
             "lattice_health",

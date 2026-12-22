@@ -5,6 +5,7 @@
 //! with version-bound edges and drift detection.
 
 pub mod capture;
+pub mod context;
 pub mod diff;
 pub mod export;
 pub mod graph;
