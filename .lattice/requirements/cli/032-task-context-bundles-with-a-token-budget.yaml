@@ -1,0 +1,27 @@
+id: REQ-CLI-032
+type: requirement
+title: Task context bundles with a token budget
+body: 'lattice context <REQ-ID> assembles a focused context bundle for one task: the requirement, the theses it derives from and their supporting sources, its depends_on requirements, the files bound by implementations that satisfy it, and any current drift, contested-thesis or staleness warnings on that chain. Unrelated nodes are excluded. --budget <tokens> trims the bundle to an approximate token budget in a fixed priority order (requirement and warnings first, then theses, dependencies, sources, file list), and marks what was omitted with the IDs needed to fetch it. Output is text or JSON and is exposed as an MCP tool with identical output. Addresses CAFE(S) Efficiency: high signal-to-noise context instead of whole-graph dumps. Relationships are presented as explicit paths, each edge with its type and any evidence excerpt (REQ-CORE-016); the bundle must not state or imply a direct relationship between two nodes that are only connected transitively (a traversal path is not a claim). Acceptance: for a fixture requirement the bundle contains exactly its upstream chain and bound files; a small budget drops lower-priority items first and lists their IDs; the CLI and MCP outputs match.'
+status: draft
+version: 1.0.1
+created_at: 2026-12-18T14:52:37.428089184+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P1
+category: CLI
+tags:
+- context
+- agent
+- cafes
+edges:
+  derives_from:
+  - target: THX-CONTEXT-INFRA
+    version: 1.0.0
+  - target: THX-AGENT-NATIVE-TOOLS
+    version: 1.0.0
+  depends_on:
+  - target: REQ-API-012
+    version: 1.0.0
+  - target: REQ-CORE-016
+    version: 1.0.1
+    rationale: Bundles show evidence excerpts on edges

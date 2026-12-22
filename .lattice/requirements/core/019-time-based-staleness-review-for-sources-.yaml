@@ -1,0 +1,18 @@
+id: REQ-CORE-019
+type: requirement
+title: Time-based staleness review for sources and theses
+body: 'Sources and theses record when they were last reviewed (reviewed_at, set on creation, edit, and an explicit ''lattice review <id>'' command that does not bump the version). lattice health reports a WARN, never a FAIL, when: (a) a thesis has not been reviewed within a configurable window (default 180 days); (b) every source supporting a thesis is older than the window; or (c) a thesis has incoming challenges edges newer than its last review. validates edges count as reinforcement and reset (c). The signal is computed deterministically from timestamps and edges; it must not change stored confidence values or node status. Acceptance: a fixture lattice with an old, unreviewed thesis yields the WARN in text and JSON (health and MCP lattice_health); running lattice review clears it; no node file changes except reviewed_at.'
+status: draft
+version: 1.0.0
+created_at: 2026-12-18T14:31:12.475557579+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P1
+category: CORE
+tags:
+- lifecycle
+- health
+edges:
+  derives_from:
+  - target: THX-KNOWLEDGE-LIFECYCLE
+    version: 1.0.0

@@ -1,0 +1,13 @@
+id: SRC-LLM-WIKI-V2
+type: source
+title: LLM Wiki v2 — Lifecycle Extensions from agentmemory (rohitg00)
+body: 'Extends Karpathy''s LLM Wiki with lessons from building agentmemory. Adds a knowledge lifecycle: confidence scores that decay with time and strengthen with reinforcement; linked, timestamped supersession that keeps the old claim marked stale; forgetting via a retention curve; consolidation tiers (working, episodic, semantic, procedural). Also: a typed knowledge graph with impact traversal; hybrid BM25+vector+graph search fused with RRF (index files break down past ~100-200 pages); event hooks (on new source, session start/end, query, memory write with contradiction check, scheduled lint/decay); quality scoring and contradiction resolution by recency, authority and support count; shared vs private scopes for multi-agent use; ingest-time privacy filtering and audit trails; ''crystallization'' of finished work threads into digests treated as new sources; and ''the schema is the real product''. Relevance to Lattice: Lattice already has typed version-bound edges, supersedes/contested, hybrid search and PII lint; the gaps are time-based staleness, contradiction-triggered supersession, and crystallizing syntheses back into the graph.'
+status: active
+version: 1.0.0
+created_at: 2026-12-18T14:31:01.742406164+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  url: https://gist.github.com/rohitg00/2067ab416f7bbe447c1977edaaa681e2
+  reliability: blog
+  retrieved_at: 2026-12-18

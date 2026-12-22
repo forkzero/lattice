@@ -1,0 +1,21 @@
+id: REQ-CAPTURE-008
+type: requirement
+title: Nominate supersession when new evidence contradicts a thesis
+body: 'When a challenges edge is added to a thesis, or a source is added that is linked to a thesis already marked contested, the capture system stages a nomination proposing one of: a supersedes edge from a newer thesis, a status change to contested or superseded, or a confidence revision. The nomination cites the triggering edge and its evidence. It is never applied automatically (REQ-CAPTURE-005). Acceptance: adding a challenges edge via CLI or MCP produces exactly one pending nomination per affected thesis, de-duplicated against existing nominations; capture accept applies it; capture reject drops it; the graph is unchanged until accepted.'
+status: draft
+version: 1.0.0
+created_at: 2026-12-18T14:31:12.495199942+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P2
+category: CAPTURE
+tags:
+- lifecycle
+- capture
+edges:
+  derives_from:
+  - target: THX-KNOWLEDGE-LIFECYCLE
+    version: 1.0.0
+  depends_on:
+  - target: REQ-CAPTURE-005
+    version: 1.0.0

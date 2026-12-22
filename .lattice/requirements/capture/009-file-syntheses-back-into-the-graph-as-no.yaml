@@ -1,0 +1,22 @@
+id: REQ-CAPTURE-009
+type: requirement
+title: File syntheses back into the graph as nominations
+body: 'An agent can stage a valuable query answer, comparison or research synthesis as a nomination (capture add --kind synthesis) with a title, body and the node IDs it drew on. On acceptance the human chooses to materialize it as a source (reliability: synthesis-derived, linked to its inputs) or as a draft thesis supported by the cited sources. This preserves Karpathy''s ''file good answers back'' operation without capturing raw session transcripts (THX-MILESTONE-NOMINATION). Acceptance: the synthesis kind is available via CLI and MCP capture_add; a nomination with unknown cited IDs is rejected; accepting it creates the chosen node type with edges to every cited node.'
+status: draft
+version: 1.0.0
+created_at: 2026-12-18T14:31:12.521091038+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P2
+category: CAPTURE
+tags:
+- lifecycle
+- capture
+- agent
+edges:
+  derives_from:
+  - target: THX-KNOWLEDGE-LIFECYCLE
+    version: 1.0.0
+  depends_on:
+  - target: REQ-CAPTURE-005
+    version: 1.0.0

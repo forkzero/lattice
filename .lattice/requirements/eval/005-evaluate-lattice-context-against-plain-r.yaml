@@ -1,0 +1,25 @@
+id: REQ-EVAL-005
+type: requirement
+title: Evaluate lattice context against plain repository search
+body: 'Maintain a small, versioned set of real agent questions about a repository that uses Lattice, each with a gold answer and the nodes and files that support it. Run each question twice with the same model: once with lattice context bundles (REQ-CLI-032) and once with plain file search over the repository. Report answer accuracy, citation coverage (supported claims over all claims), tokens consumed and tool calls. The point is to test THX-CONTEXT-INFRA directly rather than assume it. Results are recorded as validates or challenges edges on that thesis. Acceptance: the eval runs from a single documented command, its question set is held out per REQ-EVAL-001, and a run produces a comparison report for both conditions.'
+status: draft
+version: 1.0.0
+created_at: 2026-12-22T14:00:52.734447474+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+priority: P2
+category: EVAL
+tags:
+- eval
+- context
+- benchmark
+edges:
+  derives_from:
+  - target: THX-CONTEXT-INFRA
+    version: 1.0.0
+  depends_on:
+  - target: REQ-EVAL-001
+    version: 1.0.0
+  - target: REQ-CLI-032
+    version: 1.0.1
+    rationale: Compares answers produced with lattice context bundles
