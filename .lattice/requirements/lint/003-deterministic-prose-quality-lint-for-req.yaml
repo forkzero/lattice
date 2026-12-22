@@ -11,11 +11,13 @@ body: |-
   4. Sentence length over 30 words.
   5. Noun clusters of more than 3 nouns.
 
-  Output per requirement: the findings and a 0-100 score, in text and JSON. Lint does not rewrite text. An agent can use the findings to propose an edit.
+  Output per requirement: the findings and a 0-100 score, in text and JSON. Applies to non-draft, non-deprecated requirements (drafts too with lint --strict).
+
+  Activation: these checks are opt-in, through lattice lint --quality, the MCP lattice_lint tool's quality flag, or quality_lint: true in .lattice/config.yaml. They are not part of default lint, because lattice health --strict fails on any lint issue and turning them on by default would fail every existing lattice. quality_allowlist in config lists node IDs to skip. Lint does not rewrite text. An agent can use the findings to propose an edit.
 
   Design precedent: the ASD-STE100 plugin separates a deterministic scorer from model-based rewriting and scores the rewrite with the same engine (SRC-ASD-STE100). Requirements-writing rule sets such as EARS and INCOSE apply the same controlled-language idea.
-status: draft
-version: 1.0.1
+status: active
+version: 1.0.3
 created_at: 2026-12-13T13:13:59.874155609+00:00
 created_by: agent:claude
 requested_by: Claude <noreply@anthropic.com>
@@ -25,6 +27,10 @@ tags:
 - lint
 - prose
 - controlled-language
+resolution:
+  status: verified
+  resolved_at: 2026-12-22T17:19:59.265142513+00:00
+  resolved_by: agent:claude-2026-12-22
 edges:
   derives_from:
   - target: THX-PROSE-PRIMARY

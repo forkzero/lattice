@@ -132,6 +132,19 @@ pub struct LatticeConfig {
     pub pii_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pii_allowlist: Option<Vec<String>>,
+    /// Scan node content for credentials (default true). REQ-LINT-005.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets_enabled: Option<bool>,
+    /// Values (or substrings) the secret scan ignores.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets_allowlist: Option<Vec<String>>,
+    /// Include requirement quality checks in every lint run (default false).
+    /// REQ-LINT-003, REQ-LINT-004.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_lint: Option<bool>,
+    /// Node IDs the quality checks skip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_allowlist: Option<Vec<String>>,
 }
 
 /// The current schema version. Bump when .lattice/ format changes.

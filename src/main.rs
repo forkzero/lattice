@@ -13,9 +13,9 @@ use lattice::{
     add_implementation, add_message, add_requirement, add_source, add_thesis, build_node_index,
     check_schema_version, edit_node, export_html, export_narrative, find_drift, find_lattice_root,
     find_node_path, fix_issues, format_diff_markdown, format_entry_text, generate_plan,
-    get_git_user, get_github_pages_url, init_lattice, lattice_diff, lint_lattice, load_all_nodes,
-    load_config, load_nodes_by_type, refine_requirement, remove_edge, replace_edge, resolve_node,
-    split_csv, verify_implementation,
+    get_git_user, get_github_pages_url, init_lattice, lattice_diff, load_all_nodes, load_config,
+    load_nodes_by_type, refine_requirement, remove_edge, replace_edge, resolve_node, split_csv,
+    verify_implementation,
 };
 use serde_json::json;
 use std::env;
@@ -404,9 +404,13 @@ enum Commands {
         #[arg(long)]
         fix: bool,
 
-        /// Exit with non-zero status on any issue (for CI)
+        /// Exit with non-zero status on any issue (for CI); with --quality, also check drafts
         #[arg(long)]
         strict: bool,
+
+        /// Also check requirement quality: vague prose and missing acceptance criteria
+        #[arg(long)]
+        quality: bool,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -1109,6 +1113,19 @@ fn print_health(report: &lattice::health::HealthReport) {
         for f in &impact.affected_files {
             println!("      {}", f.yellow());
         }
+    }
+
+    if report.secrets > 0 {
+        println!();
+        println!("  {}", "Secrets:".bold());
+        println!(
+            "    {}",
+            format!(
+                "{} possible credential(s) in node content — run lattice lint",
+                report.secrets
+            )
+            .red()
+        );
     }
 
     let lint_issues = report.lint.as_ref().map_or(0, |l| l.issues);
@@ -2087,17 +2104,19 @@ fn build_command_catalog() -> serde_json::Value {
             },
             {
                 "name": "lint",
-                "description": "Check lattice files for structural issues like missing fields, broken edges, or invalid references. Run as part of health checks or CI.",
+                "description": "Check lattice files for structural issues like missing fields, broken edges, or invalid references, plus PII and credentials (credentials are errors). --quality also flags vague requirement prose and missing acceptance criteria. Run as part of health checks or CI.",
                 "parameters": [
                     param("--fix", "bool", false, "Attempt to auto-fix fixable issues"),
-                    param("--strict", "bool", false, "Exit with non-zero status on any issue"),
+                    param("--strict", "bool", false, "Exit with non-zero status on any issue; with --quality, also check drafts"),
+                    param("--quality", "bool", false, "Also check requirement prose quality and acceptance criteria (or set quality_lint: true in config)"),
                     param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
                 ],
                 "output_schema_hint": "{ issues: [{ severity, node_id?, message, fixable }], total, fixable_count }",
                 "examples": [
                     {"command": "lattice lint", "explanation": "Check for structural issues across all lattice files"},
                     {"command": "lattice lint --fix", "explanation": "Auto-fix issues like missing config fields or malformed references"},
-                    {"command": "lattice lint --strict --format json", "explanation": "Strict mode for CI — exits non-zero on any issue"}
+                    {"command": "lattice lint --strict --format json", "explanation": "Strict mode for CI — exits non-zero on any issue"},
+                    {"command": "lattice lint --quality", "explanation": "Also score requirement prose and flag missing acceptance criteria"}
                 ],
                 "related_commands": ["drift", "summary", "freshness"]
             },
@@ -4319,10 +4338,14 @@ fn run_command(command: Commands) {
         Commands::Lint {
             fix,
             strict,
+            quality,
             format,
         } => {
             let root = get_lattice_root();
-            let report = lint_lattice(&root);
+            let mut options = lattice::LintOptions::from_config(&root);
+            options.quality |= quality;
+            options.strict = strict;
+            let report = lattice::lint_lattice_with(&root, options);
 
             if is_json(&format) {
                 let mut fixed_msgs = Vec::new();

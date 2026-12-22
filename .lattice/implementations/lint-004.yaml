@@ -1,0 +1,33 @@
+id: IMP-LINT-004
+type: implementation
+title: Requirement quality and credential lint
+body: 'src/quality.rs scores requirement bodies deterministically: binding must/shall statements, weak or unmeasurable terms and phrases, acceptance markers (Acceptance sections, given/when/then lines, structured acceptance tests, must/shall statements with an observable verb), sentences over 30 words and noun clusters of 4+ nouns (function-word and verb lists, -ly/-ed/-ing exclusion, -s words end a run). Code spans and URLs are ignored. src/secrets.rs detects AWS, GitHub, Slack, Anthropic, Stripe, Google and generic sk- keys, bearer tokens, private key headers, passwords in connection strings and high-entropy strings (>=32 chars, 2+ character classes, entropy >= 4.3 so hex digests pass), masking every value. src/lint.rs adds LintOptions and lint_lattice_with: credentials are always-on errors (secrets_enabled, secrets_allowlist); quality checks are opt-in via lint --quality, MCP lattice_lint quality, or quality_lint: true, with quality_allowlist and drafts only under --strict. src/health.rs counts credential findings and FAILs on any, in strict and normal mode. On the self-hosted lattice the secret scan reports nothing; quality reports 67 missing-acceptance and ~90 prose warnings.'
+status: active
+version: 1.0.0
+created_at: 2026-12-22T17:19:59.229688595+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  language: rust
+  files:
+  - path: src/quality.rs
+    sha256: e30ed4947ac7ae0ca0eee6354dbf4cf1533a01526742d8affaf7d6ea2efce11a
+  - path: src/secrets.rs
+    sha256: d8cc295ecfec35a0523da7317f934a092cb21178225a6c35f4398e5451a9bc25
+  - path: src/lint.rs
+    sha256: 5a1e37efa36650751e0c971340ac9d880c256467e47fbad14ff687152775ad75
+  - path: src/health.rs
+    sha256: b1fbae6ae1e728139bff9377b020afc9c31249b89cf81540f15e75d61ca1bab1
+  test_command: 'cargo test --lib quality:: secrets:: lint:: health::'
+  verified_at: 2026-12-22T17:19:59.332951657+00:00
+edges:
+  satisfies:
+  - target: REQ-LINT-003
+    version: 1.0.3
+    rationale: tests pass
+  - target: REQ-LINT-004
+    version: 1.0.2
+    rationale: tests pass
+  - target: REQ-LINT-005
+    version: 1.0.2
+    rationale: tests pass

@@ -1,9 +1,9 @@
 //! Lint and validation for Lattice files.
 //!
-//! Linked requirements: REQ-CORE-012
+//! Linked requirements: REQ-CORE-012, REQ-LINT-002, REQ-LINT-003, REQ-LINT-004, REQ-LINT-005
 
 use crate::storage::{LATTICE_DIR, load_config};
-use crate::types::{LatticeNode, NodeType};
+use crate::types::{LatticeNode, NodeType, Status};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
@@ -121,8 +121,32 @@ impl LintReport {
     }
 }
 
-/// Lint all YAML files in the lattice directory.
+/// Options for a lint run.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LintOptions {
+    /// Run requirement quality checks (prose and acceptance criteria).
+    pub quality: bool,
+    /// Also apply quality checks to draft requirements.
+    pub strict: bool,
+}
+
+impl LintOptions {
+    /// Options from `.lattice/config.yaml` (`quality_lint`).
+    pub fn from_config(root: &Path) -> Self {
+        LintOptions {
+            quality: load_config(root).quality_lint.unwrap_or(false),
+            strict: false,
+        }
+    }
+}
+
+/// Lint all YAML files in the lattice directory, with options from config.
 pub fn lint_lattice(root: &Path) -> LintReport {
+    lint_lattice_with(root, LintOptions::from_config(root))
+}
+
+/// Lint all YAML files in the lattice directory.
+pub fn lint_lattice_with(root: &Path, options: LintOptions) -> LintReport {
     let lattice_dir = root.join(LATTICE_DIR);
     let mut issues = Vec::new();
 
@@ -184,8 +208,21 @@ pub fn lint_lattice(root: &Path) -> LintReport {
         check_orphan_nodes(&index, &mut issues);
     }
 
-    // PII checks on node content
     let config = load_config(root);
+
+    // Credential checks on node content (errors)
+    if config.secrets_enabled.unwrap_or(true) {
+        let allowlist = config.secrets_allowlist.clone().unwrap_or_default();
+        check_secrets(root, &allowlist, &mut issues);
+    }
+
+    // Opt-in requirement quality checks
+    if options.quality || config.quality_lint.unwrap_or(false) {
+        let allowlist = config.quality_allowlist.clone().unwrap_or_default();
+        check_quality(root, &allowlist, options.strict, &mut issues);
+    }
+
+    // PII checks on node content
     let pii_enabled = config.pii_enabled.unwrap_or(true);
     if pii_enabled {
         let allowlist: Vec<String> = config.pii_allowlist.unwrap_or_default();
@@ -448,12 +485,10 @@ fn check_orphan_nodes(index: &crate::types::NodeIndex, issues: &mut Vec<LintIssu
     }
 }
 
-/// Check all node bodies and titles for potential PII.
-fn check_pii(root: &Path, allowlist: &[String], issues: &mut Vec<LintIssue>) {
-    let git_emails = collect_git_emails(root);
-
+/// Every parseable node file in the lattice, with its path (config.yaml skipped).
+fn node_files(root: &Path) -> Vec<(PathBuf, LatticeNode)> {
     let lattice_dir = root.join(LATTICE_DIR);
-    for entry in WalkDir::new(&lattice_dir)
+    WalkDir::new(&lattice_dir)
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|e| {
@@ -462,32 +497,120 @@ fn check_pii(root: &Path, allowlist: &[String], issues: &mut Vec<LintIssue>) {
                 .map(|ext| ext == "yaml" || ext == "yml")
                 .unwrap_or(false)
         })
-    {
-        let path = entry.path();
-        if path
-            .file_name()
-            .map(|f| f == "config.yaml")
-            .unwrap_or(false)
-            && path.parent() == Some(&lattice_dir)
-        {
-            continue;
-        }
+        .filter(|e| {
+            !(e.path()
+                .file_name()
+                .map(|f| f == "config.yaml")
+                .unwrap_or(false)
+                && e.path().parent() == Some(&lattice_dir))
+        })
+        .filter_map(|e| {
+            let node: LatticeNode = std::fs::read_to_string(e.path())
+                .ok()
+                .and_then(|c| serde_yaml::from_str(&c).ok())?;
+            Some((e.path().to_path_buf(), node))
+        })
+        .collect()
+}
 
-        let node: LatticeNode = match std::fs::read_to_string(path)
-            .ok()
-            .and_then(|c| serde_yaml::from_str(&c).ok())
-        {
-            Some(n) => n,
-            None => continue,
-        };
-
+/// Check all node bodies and titles for potential PII.
+fn check_pii(root: &Path, allowlist: &[String], issues: &mut Vec<LintIssue>) {
+    let git_emails = collect_git_emails(root);
+    for (path, node) in node_files(root) {
         let text = format!("{}\n{}", node.title, node.body);
         for finding in scan_pii(&text, allowlist, &git_emails) {
             issues.push(LintIssue {
-                file: path.to_path_buf(),
+                file: path.clone(),
                 node_id: Some(node.id.clone()),
                 severity: LintSeverity::Warning,
                 message: format!("Possible PII: {}", finding),
+                fixable: Fixable::No,
+            });
+        }
+    }
+}
+
+/// The text fields of a node that reach agents: title, body and source URL.
+fn agent_visible_fields(node: &LatticeNode) -> Vec<(&'static str, String)> {
+    let mut fields = vec![("title", node.title.clone()), ("body", node.body.clone())];
+    if let Some(crate::types::NodeMeta::Source(meta)) = &node.meta
+        && let Some(url) = &meta.url
+    {
+        fields.push(("url", url.clone()));
+    }
+    fields
+}
+
+/// Count credential findings across the lattice (used by health). REQ-LINT-005.
+pub fn count_secrets(root: &Path) -> usize {
+    let config = load_config(root);
+    if !config.secrets_enabled.unwrap_or(true) {
+        return 0;
+    }
+    let mut issues = Vec::new();
+    check_secrets(
+        root,
+        &config.secrets_allowlist.unwrap_or_default(),
+        &mut issues,
+    );
+    issues.len()
+}
+
+/// Flag credentials in node content as errors. REQ-LINT-005.
+fn check_secrets(root: &Path, allowlist: &[String], issues: &mut Vec<LintIssue>) {
+    for (path, node) in node_files(root) {
+        for (field, text) in agent_visible_fields(&node) {
+            for finding in crate::secrets::scan_secrets(&text, allowlist) {
+                issues.push(LintIssue {
+                    file: path.clone(),
+                    node_id: Some(node.id.clone()),
+                    severity: LintSeverity::Error,
+                    message: format!(
+                        "Possible secret ({}) in {}: {}",
+                        finding.kind, field, finding.masked
+                    ),
+                    fixable: Fixable::No,
+                });
+            }
+        }
+    }
+}
+
+/// Requirement quality checks: prose (REQ-LINT-003) and acceptance criteria
+/// (REQ-LINT-004). Drafts are skipped unless `strict`.
+fn check_quality(root: &Path, allowlist: &[String], strict: bool, issues: &mut Vec<LintIssue>) {
+    for (path, node) in node_files(root) {
+        if node.node_type != NodeType::Requirement
+            || allowlist.contains(&node.id)
+            || matches!(node.status, Status::Deprecated | Status::Superseded)
+            || (node.status == Status::Draft && !strict)
+        {
+            continue;
+        }
+        let structured = node.acceptance.as_ref().is_some_and(|a| !a.is_empty());
+        let report = crate::quality::assess(&node.body, structured);
+        if !report.has_acceptance {
+            issues.push(LintIssue {
+                file: path.clone(),
+                node_id: Some(node.id.clone()),
+                severity: LintSeverity::Warning,
+                message: "No acceptance criteria: add an 'Acceptance:' section, given/when/then \
+                          tests, or a must/shall statement with an observable outcome"
+                    .to_string(),
+                fixable: Fixable::No,
+            });
+        }
+        let findings = report.prose_findings();
+        if !findings.is_empty() {
+            issues.push(LintIssue {
+                file: path.clone(),
+                node_id: Some(node.id.clone()),
+                severity: LintSeverity::Warning,
+                message: format!(
+                    "Prose quality {}/100: {}",
+                    report.score,
+                    findings.join("; ")
+                ),
                 fixable: Fixable::No,
             });
         }
@@ -797,6 +920,136 @@ mod tests {
         let report = lint_lattice(root);
         let warnings = report.warnings();
         assert!(warnings.iter().any(|w| w.message.contains("priority")));
+    }
+
+    fn write_req(root: &Path, id: &str, status: &str, body: &str) {
+        let dir = root.join(LATTICE_DIR).join("requirements");
+        let yaml = format!(
+            "id: {id}\ntype: requirement\ntitle: T\nbody: \"{body}\"\nstatus: {status}\nversion: '1.0.0'\ncreated_at: '2026-01-01'\ncreated_by: test\npriority: P1\n"
+        );
+        fs::write(dir.join(format!("{}.yaml", id.to_lowercase())), yaml).unwrap();
+    }
+
+    fn quality_messages(report: &LintReport, id: &str) -> Vec<String> {
+        report
+            .issues
+            .iter()
+            .filter(|i| i.node_id.as_deref() == Some(id))
+            .map(|i| i.message.clone())
+            .filter(|m| m.starts_with("Prose") || m.starts_with("No acceptance"))
+            .collect()
+    }
+
+    #[test]
+    fn test_quality_checks_are_opt_in() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        crate::storage::init_lattice(root, false).unwrap();
+        write_req(root, "REQ-Q-001", "active", "The tool should be fast.");
+
+        let default = lint_lattice(root);
+        assert!(quality_messages(&default, "REQ-Q-001").is_empty());
+
+        let opts = LintOptions {
+            quality: true,
+            strict: false,
+        };
+        let msgs = quality_messages(&lint_lattice_with(root, opts), "REQ-Q-001");
+        assert!(
+            msgs.iter().any(|m| m.starts_with("No acceptance")),
+            "{:?}",
+            msgs
+        );
+        assert!(
+            msgs.iter()
+                .any(|m| m.starts_with("Prose quality") && m.contains("'should'")),
+            "{:?}",
+            msgs
+        );
+    }
+
+    #[test]
+    fn test_quality_acceptance_section_clears_warning_and_drafts_need_strict() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        crate::storage::init_lattice(root, false).unwrap();
+        write_req(
+            root,
+            "REQ-Q-002",
+            "active",
+            "The CLI must reject duplicate IDs.\n\nAcceptance: adding a duplicate exits with code 1.",
+        );
+        write_req(root, "REQ-Q-003", "draft", "Vague draft.");
+        let opts = LintOptions {
+            quality: true,
+            strict: false,
+        };
+        let report = lint_lattice_with(root, opts);
+        assert!(quality_messages(&report, "REQ-Q-002").is_empty());
+        assert!(quality_messages(&report, "REQ-Q-003").is_empty());
+
+        let strict = LintOptions {
+            quality: true,
+            strict: true,
+        };
+        assert!(!quality_messages(&lint_lattice_with(root, strict), "REQ-Q-003").is_empty());
+    }
+
+    #[test]
+    fn test_quality_allowlist_and_config_toggle() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        crate::storage::init_lattice(root, false).unwrap();
+        write_req(root, "REQ-Q-004", "active", "Vague.");
+        let config = root.join(LATTICE_DIR).join("config.yaml");
+        let base = fs::read_to_string(&config).unwrap();
+        fs::write(&config, format!("{}quality_lint: true\n", base)).unwrap();
+        assert!(!quality_messages(&lint_lattice(root), "REQ-Q-004").is_empty());
+        fs::write(
+            &config,
+            format!(
+                "{}quality_lint: true\nquality_allowlist:\n- REQ-Q-004\n",
+                base
+            ),
+        )
+        .unwrap();
+        assert!(quality_messages(&lint_lattice(root), "REQ-Q-004").is_empty());
+    }
+
+    #[test]
+    fn test_secret_in_body_is_error_with_masked_value() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        crate::storage::init_lattice(root, false).unwrap();
+        write_req(
+            root,
+            "REQ-S-001",
+            "active",
+            "Use token ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789 here.",
+        );
+        let report = lint_lattice(root);
+        let err = report
+            .errors()
+            .into_iter()
+            .find(|e| e.message.starts_with("Possible secret"))
+            .expect("secret reported");
+        assert_eq!(err.node_id.as_deref(), Some("REQ-S-001"));
+        assert!(err.message.contains("in body"));
+        assert!(!err.message.contains("aBcDeF"), "{}", err.message);
+
+        let config = root.join(LATTICE_DIR).join("config.yaml");
+        let base = fs::read_to_string(&config).unwrap();
+        fs::write(
+            &config,
+            format!("{}secrets_allowlist:\n- ghp_aBcDeF\n", base),
+        )
+        .unwrap();
+        assert!(
+            !lint_lattice(root)
+                .issues
+                .iter()
+                .any(|i| i.message.starts_with("Possible secret"))
+        );
     }
 
     #[test]

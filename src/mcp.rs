@@ -10,7 +10,7 @@ use crate::graph::{build_node_index, find_drift, generate_plan};
 use crate::health::{
     DEFAULT_FRESHNESS_THRESHOLD_HOURS, compute_assess, compute_freshness, compute_health,
 };
-use crate::lint::lint_lattice;
+use crate::lint::{LintOptions, lint_lattice_with};
 use crate::search::SearchEngine;
 use crate::storage::{
     AddEdgeOptions, AddImplementationOptions, AddMessageOptions, AddRequirementOptions,
@@ -645,8 +645,11 @@ impl LatticeServer {
         }))
     }
 
-    fn lint(&self) -> Result<Value, String> {
-        Ok(lint_lattice(&self.root).to_json(&[]))
+    fn lint(&self, p: LintParams) -> Result<Value, String> {
+        let mut options = LintOptions::from_config(&self.root);
+        options.quality |= p.quality;
+        options.strict = p.strict;
+        Ok(lint_lattice_with(&self.root, options).to_json(&[]))
     }
 
     fn health(&self, p: HealthParams) -> Result<Value, String> {
@@ -893,6 +896,14 @@ struct ReplaceEdgeParams {
 struct BodyReplace {
     old: String,
     new: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct LintParams {
+    #[serde(default)]
+    quality: bool,
+    #[serde(default)]
+    strict: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1400,8 +1411,15 @@ fn get_tools() -> Vec<Tool> {
         Tool::new(
             "lattice_lint",
             "Check the lattice for structural issues: malformed YAML, broken edge references, \
-             orphan nodes, duplicate IDs, and PII. Read-only.",
-            make_schema(json!({}), vec![]),
+             orphan nodes, duplicate IDs, PII and credentials (errors). With quality, also flag \
+             vague requirement prose and missing acceptance criteria. Read-only.",
+            make_schema(
+                json!({
+                    "quality": {"type": "boolean", "description": "Also run requirement quality checks (prose, acceptance criteria)"},
+                    "strict": {"type": "boolean", "description": "With quality, also check draft requirements"}
+                }),
+                vec![],
+            ),
         ),
         Tool::new(
             "lattice_health",
@@ -1588,7 +1606,7 @@ impl LatticeServer {
             "lattice_edit" => self.edit(parse_args(args)?),
             "lattice_verify" => self.verify(parse_args(args)?),
             "lattice_plan" => self.plan(parse_args(args)?),
-            "lattice_lint" => self.lint(),
+            "lattice_lint" => self.lint(parse_args(args)?),
             "lattice_health" => self.health(parse_args(args)?),
             "lattice_assess" => self.assess(),
             "lattice_freshness" => self.freshness(parse_args(args)?),

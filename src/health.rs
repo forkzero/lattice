@@ -8,7 +8,7 @@
 
 use crate::diff::run_git_lines;
 use crate::graph::build_node_index;
-use crate::lint::lint_lattice;
+use crate::lint::{count_secrets, lint_lattice};
 use crate::storage::{compute_file_sha256, load_config};
 use crate::types::{NodeIndex, NodeMeta, NodeType, Status};
 use serde::Serialize;
@@ -277,6 +277,8 @@ pub struct HealthReport {
     pub change_pressure: ChangePressure,
     pub code_impact: CodeImpact,
     pub lattice_staged: bool,
+    /// Credentials found in node content (REQ-LINT-005). Any finding is a FAIL.
+    pub secrets: usize,
     /// Present only in strict mode.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lint: Option<LintSummary>,
@@ -358,6 +360,7 @@ pub fn compute_health(root: &Path, strict: bool) -> HealthReport {
         issues: lint_lattice(root).issues.len(),
     });
     let lint_issues = lint.as_ref().map_or(0, |l| l.issues);
+    let secrets = count_secrets(root);
 
     let threshold = load_config(root)
         .freshness_threshold_hours
@@ -365,7 +368,9 @@ pub fn compute_health(root: &Path, strict: bool) -> HealthReport {
 
     // Strict: FAIL on diff-coupled staleness or lint issues; wall-clock staleness alone is WARN.
     // Normal: FAIL when pressure combines with another signal, or pressure is high.
-    let verdict = if (strict && (lint_issues > 0 || tracked > 0))
+    // Any credential in node content is a FAIL in both modes (REQ-LINT-005).
+    let verdict = if secrets > 0
+        || (strict && (lint_issues > 0 || tracked > 0))
         || (pressure > 0 && (tracked > 0 || freshness_gap_hours > threshold))
         || pressure > 3
     {
@@ -393,6 +398,7 @@ pub fn compute_health(root: &Path, strict: bool) -> HealthReport {
             affected_files,
         },
         lattice_staged: git.lattice_staged,
+        secrets,
         lint,
     }
 }
@@ -422,6 +428,31 @@ mod tests {
         assert!(report.lint.is_some());
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(json["verdict"], "PASS");
+    }
+
+    #[test]
+    fn test_health_fails_on_secret_in_node_body() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_lattice(root, false).unwrap();
+        crate::storage::add_source(
+            root,
+            crate::storage::AddSourceOptions {
+                id: "SRC-LEAK".to_string(),
+                title: "Leaky".to_string(),
+                body: "token ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789".to_string(),
+                url: None,
+                citations: None,
+                reliability: crate::types::Reliability::Unverified,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+        let report = compute_health(root, false);
+        assert_eq!(report.secrets, 1);
+        assert_eq!(report.verdict, Verdict::Fail);
     }
 
     #[test]
