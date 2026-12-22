@@ -106,7 +106,7 @@ lattice add thesis ...          # Add a strategic claim backed by sources
 lattice add requirement ...     # Add a testable specification
 lattice add implementation ...  # Add code that satisfies requirements
 lattice add message ...         # Add persona-specific messaging grounded in theses
-lattice add edge ...            # Add an edge between nodes
+lattice add edge ...            # Add an edge (--confidence, --evidence-excerpt/--evidence-locator)
 lattice get <id>                # Get a specific node with full details
 lattice list <type>             # List nodes (sources, theses, requirements, implementations, messages)
 lattice search -q <query>       # Search with filters (text, priority, resolution, tags)
@@ -126,9 +126,12 @@ lattice freshness               # Check if lattice is updated alongside code
 lattice assess                  # Assess change pressure (contested theses, drift)
 lattice health                  # Unified health check (PASS/WARN/FAIL verdict)
 lattice health --check          # CI gate — exits 2 on FAIL
-lattice lint                    # Check for structural issues
+lattice lint                    # Check for structural issues and credentials
+lattice lint --quality          # Also flag vague requirement prose / missing acceptance
 lattice diff                    # Show changes since a git ref
 lattice plan REQ-001 REQ-002    # Plan implementation order
+lattice context REQ-001 --budget 2000  # Focused context bundle for one requirement
+lattice review THX-001          # Mark a source/thesis reviewed (no version bump)
 
 # Milestone Capture (nomination, not auto-commit)
 lattice capture scan --staged   # Prefilter staged diff against bindings; emit nomination bundle

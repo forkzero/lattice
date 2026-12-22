@@ -1,0 +1,27 @@
+id: IMP-CLI-032
+type: implementation
+title: lattice context task bundles
+body: 'src/context.rs builds a ContextBundle for one requirement: the requirement, the theses it derives from and their supported_by sources, its depends_on requirements (one hop; their own chains are separate bundles), and files bound by implementations that satisfy it. Every relationship is a direct edge in paths, with rationale and any evidence excerpt; no shortcut edges between transitively connected nodes. Warnings cover edge drift, missing targets, contested/deprecated/superseded nodes and unverified dependencies. --budget estimates ~4 chars per token and keeps the requirement, warnings and paths, then fills theses, dependencies, sources and files in that order; once one item does not fit, it and everything after it are omitted and listed by ID (files as file:path). lattice context <id> [--budget N] [-f json] and MCP lattice_context return identical JSON.'
+status: active
+version: 1.0.0
+created_at: 2026-12-22T17:41:55.115244302+00:00
+created_by: agent:claude
+requested_by: Claude <noreply@anthropic.com>
+meta:
+  language: rust
+  files:
+  - path: src/context.rs
+    sha256: cb2955a71e8e2afb62a6363400a0ddcc244fa2a5fcb3d4065c178b21ff956aab
+  - path: src/main.rs
+    sha256: e79a30357fe85b783e08b94b66e2278f94486208ee17d97608e846d11c66b055
+  - path: src/mcp.rs
+    sha256: 5ddb037c99132c55e1ec5a89d35ef2340fd047c3c2401e14296635fd207a9c11
+  - path: tests/mcp_cli_consistency_test.rs
+    sha256: c3150fb6385c81d75f350a53f17129095c62f5214a542884100985379f23fd0a
+  test_command: 'cargo test --lib context:: && cargo test --test mcp_cli_consistency_test'
+  verified_at: 2026-12-22T17:56:02.905977917+00:00
+edges:
+  satisfies:
+  - target: REQ-CLI-032
+    version: 1.0.2
+    rationale: tests pass

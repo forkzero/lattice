@@ -126,12 +126,28 @@ pub struct LatticeConfig {
     pub schema_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freshness_threshold_hours: Option<u64>,
+    /// Days before a thesis or source is due for review (default 180). REQ-CORE-019.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_window_days: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pii_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pii_allowlist: Option<Vec<String>>,
+    /// Scan node content for credentials (default true). REQ-LINT-005.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets_enabled: Option<bool>,
+    /// Values (or substrings) the secret scan ignores.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets_allowlist: Option<Vec<String>>,
+    /// Include requirement quality checks in every lint run (default false).
+    /// REQ-LINT-003, REQ-LINT-004.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_lint: Option<bool>,
+    /// Node IDs the quality checks skip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_allowlist: Option<Vec<String>>,
 }
 
 /// The current schema version. Bump when .lattice/ format changes.
@@ -445,6 +461,7 @@ fn make_edge_refs(root: &Path, targets: Option<Vec<String>>) -> Option<Vec<EdgeR
                     target,
                     version: Some(version),
                     rationale: None,
+                    ..Default::default()
                 }
             })
             .collect()
@@ -477,6 +494,7 @@ pub fn add_requirement(
     };
 
     let node = LatticeNode {
+        reviewed_at: None,
         id: options.id.clone(),
         node_type: NodeType::Requirement,
         title: options.title.clone(),
@@ -521,6 +539,7 @@ pub fn add_thesis(root: &Path, options: AddThesisOptions) -> Result<PathBuf, Sto
     };
 
     let node = LatticeNode {
+        reviewed_at: Some(now.clone()),
         id: options.id.clone(),
         node_type: NodeType::Thesis,
         title: options.title,
@@ -566,6 +585,7 @@ pub fn add_source(root: &Path, options: AddSourceOptions) -> Result<PathBuf, Sto
     let today = now.split('T').next().unwrap_or(&now).to_string();
 
     let node = LatticeNode {
+        reviewed_at: Some(now.clone()),
         id: options.id.clone(),
         node_type: NodeType::Source,
         title: options.title,
@@ -627,6 +647,7 @@ pub fn add_implementation(
     });
 
     let node = LatticeNode {
+        reviewed_at: None,
         id: options.id.clone(),
         node_type: NodeType::Implementation,
         title: options.title,
@@ -691,6 +712,7 @@ pub fn add_message(root: &Path, options: AddMessageOptions) -> Result<PathBuf, S
     };
 
     let node = LatticeNode {
+        reviewed_at: None,
         id: options.id.clone(),
         node_type: NodeType::Message,
         title: options.title,
@@ -787,6 +809,7 @@ pub fn resolve_node(root: &Path, options: ResolveOptions) -> Result<PathBuf, Sto
 }
 
 /// Options for editing an existing node.
+#[derive(Default)]
 pub struct EditNodeOptions {
     pub node_id: String,
     pub title: Option<String>,
@@ -798,6 +821,12 @@ pub struct EditNodeOptions {
     pub category: Option<String>,
     pub files: Option<Vec<String>>,
     pub test_command: Option<String>,
+    /// Source URL (sources only).
+    pub url: Option<String>,
+    /// Source reliability (sources only).
+    pub reliability: Option<crate::types::Reliability>,
+    /// Source citations, replacing existing ones (sources only).
+    pub citations: Option<Vec<String>>,
 }
 
 /// Bump the patch component of a semver version string.
@@ -918,23 +947,9 @@ pub fn edit_node(root: &Path, options: EditNodeOptions) -> Result<PathBuf, Stora
             )));
         }
 
-        // Re-parse meta as ImplementationMeta to work around #[serde(untagged)]
-        // round-trip issue where ImplementationMeta may deserialize as SourceMeta
         let mut impl_meta = match &node.meta {
             Some(NodeMeta::Implementation(im)) => im.clone(),
-            Some(other) => {
-                // Attempt re-parse from the serialized form
-                let val = serde_yaml::to_value(other).unwrap_or_default();
-                serde_yaml::from_value::<crate::types::ImplementationMeta>(val).unwrap_or(
-                    crate::types::ImplementationMeta {
-                        language: None,
-                        files: None,
-                        test_command: None,
-                        verified_at: None,
-                    },
-                )
-            }
-            None => crate::types::ImplementationMeta {
+            _ => crate::types::ImplementationMeta {
                 language: None,
                 files: None,
                 test_command: None,
@@ -973,16 +988,75 @@ pub fn edit_node(root: &Path, options: EditNodeOptions) -> Result<PathBuf, Stora
 
         node.meta = Some(NodeMeta::Implementation(impl_meta));
     }
+    if options.url.is_some() || options.reliability.is_some() || options.citations.is_some() {
+        if node.node_type != NodeType::Source {
+            return Err(StorageError::InvalidField(
+                "URL, reliability and citations can only be set on source nodes".to_string(),
+            ));
+        }
+        let mut src_meta = match &node.meta {
+            Some(NodeMeta::Source(sm)) => sm.clone(),
+            _ => crate::types::SourceMeta {
+                url: None,
+                citations: None,
+                reliability: None,
+                retrieved_at: None,
+            },
+        };
+        if let Some(url) = options.url
+            && src_meta.url.as_deref() != Some(&url)
+        {
+            src_meta.url = Some(url);
+            changed = true;
+        }
+        if let Some(reliability) = options.reliability
+            && src_meta.reliability.as_ref() != Some(&reliability)
+        {
+            src_meta.reliability = Some(reliability);
+            changed = true;
+        }
+        if let Some(citations) = options.citations
+            && src_meta.citations.as_ref() != Some(&citations)
+        {
+            src_meta.citations = Some(citations);
+            changed = true;
+        }
+        node.meta = Some(NodeMeta::Source(src_meta));
+    }
 
     if !changed {
         return Ok(path);
     }
 
     node.version = bump_patch_version(&node.version);
+    if is_reviewable(&node) {
+        node.reviewed_at = Some(chrono::Utc::now().to_rfc3339());
+    }
     // Re-snapshot edge target versions when content changes
     re_snapshot_edges(root, &mut node);
     save_node(&path, &node)?;
     Ok(path)
+}
+
+/// Sources and theses carry a review timestamp (REQ-CORE-019).
+pub fn is_reviewable(node: &LatticeNode) -> bool {
+    matches!(node.node_type, NodeType::Source | NodeType::Thesis)
+}
+
+/// Record that a source or thesis was reviewed and still holds. Only
+/// `reviewed_at` changes: no version bump, no edge re-snapshot (REQ-CORE-019).
+pub fn review_node(root: &Path, node_id: &str) -> Result<LatticeNode, StorageError> {
+    let path = find_node_path(root, node_id)?;
+    let mut node = load_node(&path)?;
+    if !is_reviewable(&node) {
+        return Err(StorageError::InvalidField(format!(
+            "{} is a {:?}; only sources and theses are reviewed",
+            node_id, node.node_type
+        )));
+    }
+    node.reviewed_at = Some(chrono::Utc::now().to_rfc3339());
+    save_node(&path, &node)?;
+    Ok(node)
 }
 
 /// Re-snapshot all edge target versions to their current values.
@@ -1172,6 +1246,7 @@ pub fn refine_requirement(
 
     let now = chrono::Utc::now().to_rfc3339();
     let sub_node = LatticeNode {
+        reviewed_at: None,
         id: sub_id.clone(),
         node_type: NodeType::Requirement,
         title: options.title.clone(),
@@ -1208,6 +1283,7 @@ pub fn refine_requirement(
         target: sub_id.clone(),
         version: Some("1.0.0".to_string()),
         rationale: Some(format!("Refinement: {}", options.gap_type)),
+        ..Default::default()
     };
     if let Some(deps) = &mut parent_edges.depends_on {
         deps.push(dep_edge);
@@ -1227,6 +1303,7 @@ pub fn refine_requirement(
             target: options.parent_id.clone(),
             version: Some(parent_node.version.clone()),
             rationale: Some(format!("{}: {}", options.gap_type, options.title)),
+            ..Default::default()
         };
         if let Some(gaps) = &mut impl_edges.reveals_gap_in {
             gaps.push(gap_edge);
@@ -1293,11 +1370,16 @@ pub const EDGE_TYPES: &[&str] = &[
 ];
 
 /// Options for adding a standalone edge between two existing nodes.
+#[derive(Default)]
 pub struct AddEdgeOptions {
     pub from_id: String,
     pub edge_type: String,
     pub to_id: String,
     pub rationale: Option<String>,
+    /// Provenance; None leaves an existing value (or the asserted default).
+    pub confidence: Option<crate::types::EdgeConfidence>,
+    /// Evidence record; only for supported_by, challenges and validates.
+    pub evidence: Option<crate::types::EdgeEvidence>,
 }
 
 /// Add an edge from one node to another.
@@ -1314,6 +1396,22 @@ pub fn add_edge(root: &Path, options: AddEdgeOptions) -> Result<PathBuf, Storage
         )));
     }
 
+    if options.evidence.is_some()
+        && !crate::types::EVIDENCE_EDGE_TYPES.contains(&options.edge_type.as_str())
+    {
+        return Err(StorageError::InvalidField(format!(
+            "Evidence can only be attached to {} edges",
+            crate::types::EVIDENCE_EDGE_TYPES.join(", ")
+        )));
+    }
+    if let Some(ev) = &options.evidence
+        && ev.excerpt.trim().is_empty()
+    {
+        return Err(StorageError::InvalidField(
+            "Evidence excerpt must not be empty".to_string(),
+        ));
+    }
+
     // Load target node to capture its current version
     let target_path = find_node_path(root, &options.to_id)?;
     let target_node = load_node(&target_path)?;
@@ -1323,9 +1421,12 @@ pub fn add_edge(root: &Path, options: AddEdgeOptions) -> Result<PathBuf, Storage
     let mut from_node = load_node(&from_path)?;
 
     let new_edge = EdgeReference {
+        created_at: Some(chrono::Utc::now().to_rfc3339()),
         target: options.to_id.clone(),
         version: Some(target_node.version.clone()),
         rationale: options.rationale,
+        confidence: options.confidence,
+        evidence: options.evidence,
     };
 
     let edges = from_node.edges.get_or_insert_with(Edges::default);
@@ -1337,6 +1438,12 @@ pub fn add_edge(root: &Path, options: AddEdgeOptions) -> Result<PathBuf, Storage
                 if let Some(existing) = vec.iter_mut().find(|e| e.target == options.to_id) {
                     existing.version = Some(target_node.version.clone());
                     existing.rationale = new_edge.rationale;
+                    if new_edge.confidence.is_some() {
+                        existing.confidence = new_edge.confidence;
+                    }
+                    if new_edge.evidence.is_some() {
+                        existing.evidence = new_edge.evidence;
+                    }
                 } else {
                     vec.push(new_edge);
                 }
@@ -1567,6 +1674,7 @@ pub fn verify_implementation(root: &Path, options: VerifyOptions) -> Result<Path
         target: options.requirement_id.clone(),
         version: Some(req_node.version.clone()),
         rationale,
+        ..Default::default()
     };
 
     // Update or create the satisfies edge
@@ -1732,6 +1840,7 @@ mod tests {
         let file = dir.path().join("node.yaml");
 
         let node = crate::types::LatticeNode {
+            reviewed_at: None,
             id: "REQ-RT".to_string(),
             node_type: crate::types::NodeType::Requirement,
             title: "Roundtrip Test".to_string(),
@@ -2265,6 +2374,7 @@ mod tests {
             edge_type: "reveals_gap_in".to_string(),
             to_id: "REQ-EDGE-001".to_string(),
             rationale: Some("Missing timeout spec".to_string()),
+            ..Default::default()
         };
         let path = add_edge(root, edge_opts).unwrap();
 
@@ -2321,6 +2431,7 @@ mod tests {
                 edge_type: "validates".to_string(),
                 to_id: "REQ-UPS-001".to_string(),
                 rationale: Some("First rationale".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2333,6 +2444,7 @@ mod tests {
                 edge_type: "validates".to_string(),
                 to_id: "REQ-UPS-001".to_string(),
                 rationale: Some("Updated rationale".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2357,6 +2469,7 @@ mod tests {
                 edge_type: "bad_type".to_string(),
                 to_id: "REQ-Y".to_string(),
                 rationale: None,
+                ..Default::default()
             },
         );
         assert!(result.is_err());
@@ -2408,6 +2521,216 @@ mod tests {
                 edge_type: "validates".to_string(),
                 to_id: "NONEXISTENT".to_string(),
                 rationale: None,
+                ..Default::default()
+            },
+        );
+        assert!(result.is_err());
+    }
+
+    fn evidence_fixture(root: &Path) {
+        init_lattice(root, false).unwrap();
+        add_source(
+            root,
+            AddSourceOptions {
+                id: "SRC-EV-001".to_string(),
+                title: "S".to_string(),
+                body: "B".to_string(),
+                url: None,
+                citations: None,
+                reliability: Reliability::Blog,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+        add_thesis(
+            root,
+            AddThesisOptions {
+                id: "THX-EV-001".to_string(),
+                title: "T".to_string(),
+                body: "B".to_string(),
+                category: crate::types::ThesisCategory::Technical,
+                confidence: Some(0.8),
+                supported_by: None,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn test_add_edge_with_evidence_round_trips_and_survives_re_add() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        evidence_fixture(root);
+        let evidence = crate::types::EdgeEvidence {
+            excerpt: "the quote".to_string(),
+            locator: Some("p. 3".to_string()),
+            inferred: true,
+        };
+        add_edge(
+            root,
+            AddEdgeOptions {
+                from_id: "THX-EV-001".to_string(),
+                edge_type: "supported_by".to_string(),
+                to_id: "SRC-EV-001".to_string(),
+                confidence: Some(crate::types::EdgeConfidence::Ambiguous),
+                evidence: Some(evidence.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Re-adding without evidence keeps the stored evidence and confidence.
+        let path = add_edge(
+            root,
+            AddEdgeOptions {
+                from_id: "THX-EV-001".to_string(),
+                edge_type: "supported_by".to_string(),
+                to_id: "SRC-EV-001".to_string(),
+                rationale: Some("why".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let node = load_node(&path).unwrap();
+        let edge = &node.edges.unwrap().supported_by.unwrap()[0];
+        assert_eq!(edge.evidence.as_ref(), Some(&evidence));
+        assert_eq!(
+            edge.confidence,
+            Some(crate::types::EdgeConfidence::Ambiguous)
+        );
+        assert_eq!(edge.rationale.as_deref(), Some("why"));
+    }
+
+    #[test]
+    fn test_add_edge_rejects_evidence_on_non_evidence_edge_and_empty_excerpt() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        evidence_fixture(root);
+        let ev = |excerpt: &str| {
+            Some(crate::types::EdgeEvidence {
+                excerpt: excerpt.to_string(),
+                locator: None,
+                inferred: false,
+            })
+        };
+        let wrong_type = add_edge(
+            root,
+            AddEdgeOptions {
+                from_id: "THX-EV-001".to_string(),
+                edge_type: "extends".to_string(),
+                to_id: "SRC-EV-001".to_string(),
+                evidence: ev("quote"),
+                ..Default::default()
+            },
+        );
+        assert!(wrong_type.is_err());
+        let empty = add_edge(
+            root,
+            AddEdgeOptions {
+                from_id: "THX-EV-001".to_string(),
+                edge_type: "supported_by".to_string(),
+                to_id: "SRC-EV-001".to_string(),
+                evidence: ev("  "),
+                ..Default::default()
+            },
+        );
+        assert!(empty.is_err());
+    }
+
+    #[test]
+    fn test_edit_source_meta_survives_rewrite() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_lattice(root, false).unwrap();
+        add_source(
+            root,
+            AddSourceOptions {
+                id: "SRC-META-001".to_string(),
+                title: "A source".to_string(),
+                body: "Body".to_string(),
+                url: Some("https://example.org/a".to_string()),
+                citations: None,
+                reliability: Reliability::Blog,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+
+        // A body edit rewrites the file; the source metadata must survive it.
+        let path = edit_node(
+            root,
+            EditNodeOptions {
+                node_id: "SRC-META-001".to_string(),
+                body: Some("New body".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        match load_node(&path).unwrap().meta {
+            Some(NodeMeta::Source(m)) => {
+                assert_eq!(m.url.as_deref(), Some("https://example.org/a"));
+                assert_eq!(m.reliability, Some(Reliability::Blog));
+            }
+            other => panic!("source meta lost: {:?}", other),
+        }
+
+        edit_node(
+            root,
+            EditNodeOptions {
+                node_id: "SRC-META-001".to_string(),
+                url: Some("https://example.org/b".to_string()),
+                reliability: Some(Reliability::Industry),
+                citations: Some(vec!["A. Author 2026".to_string()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let node = load_node(&path).unwrap();
+        assert_eq!(node.version, "1.0.2");
+        match node.meta {
+            Some(NodeMeta::Source(m)) => {
+                assert_eq!(m.url.as_deref(), Some("https://example.org/b"));
+                assert_eq!(m.reliability, Some(Reliability::Industry));
+                assert_eq!(m.citations, Some(vec!["A. Author 2026".to_string()]));
+            }
+            other => panic!("expected source meta, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_edit_url_rejected_on_non_source() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_lattice(root, false).unwrap();
+        add_requirement(
+            root,
+            AddRequirementOptions {
+                id: "REQ-META-001".to_string(),
+                title: "R".to_string(),
+                body: "B".to_string(),
+                priority: crate::types::Priority::P1,
+                category: "TEST".to_string(),
+                tags: None,
+                derives_from: None,
+                depends_on: None,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+        let result = edit_node(
+            root,
+            EditNodeOptions {
+                node_id: "REQ-META-001".to_string(),
+                url: Some("https://example.org".to_string()),
+                ..Default::default()
             },
         );
         assert!(result.is_err());
@@ -2450,6 +2773,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2497,6 +2823,9 @@ mod tests {
                 category: Some("NEW".to_string()),
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2547,6 +2876,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2592,6 +2924,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2636,6 +2971,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         );
         assert!(result.is_err());
@@ -2683,6 +3021,9 @@ mod tests {
                 category: None,
                 files: Some(vec!["src/new.rs".to_string(), "src/lib.rs".to_string()]),
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2732,6 +3073,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: Some("cargo test -- --run".to_string()),
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -2780,6 +3124,9 @@ mod tests {
                 category: None,
                 files: Some(vec!["src/foo.rs".to_string()]),
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         );
         assert!(result.is_err());
@@ -2834,6 +3181,7 @@ mod tests {
                 edge_type: "reveals_gap_in".to_string(),
                 to_id: "REQ-REM-001".to_string(),
                 rationale: Some("test".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2977,6 +3325,7 @@ mod tests {
                     edge_type: "reveals_gap_in".to_string(),
                     to_id: to.to_string(),
                     rationale: None,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -3046,6 +3395,7 @@ mod tests {
                 edge_type: "reveals_gap_in".to_string(),
                 to_id: "REQ-RPL-001".to_string(),
                 rationale: Some("original".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -3116,6 +3466,7 @@ mod tests {
                 edge_type: "reveals_gap_in".to_string(),
                 to_id: "REQ-RPR-001".to_string(),
                 rationale: Some("keep this".to_string()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -3256,6 +3607,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -3279,6 +3633,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();
@@ -3345,6 +3702,9 @@ mod tests {
                 category: None,
                 files: None,
                 test_command: None,
+                url: None,
+                reliability: None,
+                citations: None,
             },
         )
         .unwrap();

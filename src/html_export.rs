@@ -415,6 +415,7 @@ mod tests {
     fn create_test_data() -> LatticeData {
         LatticeData {
             sources: vec![LatticeNode {
+                reviewed_at: None,
                 id: "SRC-001".to_string(),
                 node_type: NodeType::Source,
                 title: "Test Source".to_string(),
@@ -434,6 +435,7 @@ mod tests {
                 edges: None,
             }],
             theses: vec![LatticeNode {
+                reviewed_at: None,
                 id: "THX-001".to_string(),
                 node_type: NodeType::Thesis,
                 title: "Test Thesis".to_string(),
@@ -454,6 +456,7 @@ mod tests {
             }],
             requirements: vec![
                 LatticeNode {
+                    reviewed_at: None,
                     id: "REQ-001".to_string(),
                     node_type: NodeType::Requirement,
                     title: "Test Requirement 1".to_string(),
@@ -478,6 +481,7 @@ mod tests {
                     edges: None,
                 },
                 LatticeNode {
+                    reviewed_at: None,
                     id: "REQ-002".to_string(),
                     node_type: NodeType::Requirement,
                     title: "Test Requirement 2".to_string(),

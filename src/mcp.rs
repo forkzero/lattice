@@ -10,7 +10,7 @@ use crate::graph::{build_node_index, find_drift, generate_plan};
 use crate::health::{
     DEFAULT_FRESHNESS_THRESHOLD_HOURS, compute_assess, compute_freshness, compute_health,
 };
-use crate::lint::lint_lattice;
+use crate::lint::{LintOptions, lint_lattice_with};
 use crate::search::SearchEngine;
 use crate::storage::{
     AddEdgeOptions, AddImplementationOptions, AddMessageOptions, AddRequirementOptions,
@@ -20,7 +20,7 @@ use crate::storage::{
     load_config, load_nodes_by_type, refine_requirement, remove_edge, replace_edge,
     replace_unique_in_body, resolve_node, verify_implementation,
 };
-use crate::types::{Priority, Resolution, Status, ThesisCategory};
+use crate::types::{EdgeConfidence, EdgeEvidence, Priority, Resolution, Status, ThesisCategory};
 use rmcp::ServiceExt;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
@@ -230,7 +230,8 @@ impl LatticeServer {
                             "target_id": i.target_id,
                             "bound_version": i.bound_version,
                             "current_version": i.current_version,
-                            "severity": format!("{:?}", i.severity).to_lowercase()
+                            "severity": format!("{:?}", i.severity).to_lowercase(),
+                            "confidence": i.confidence
                         })
                     }).collect::<Vec<_>>()
                 })
@@ -534,11 +535,23 @@ impl LatticeServer {
     }
 
     fn add_edge_tool(&self, p: EdgeParams) -> Result<Value, String> {
+        // Agent-created edges default to inferred (REQ-CORE-016).
+        let confidence = match p.confidence.as_deref() {
+            Some(c) => c.parse::<EdgeConfidence>()?,
+            None => EdgeConfidence::Inferred,
+        };
+        let evidence = p.evidence_excerpt.map(|excerpt| EdgeEvidence {
+            excerpt,
+            locator: p.evidence_locator,
+            inferred: p.inferred,
+        });
         let options = AddEdgeOptions {
             from_id: p.from.clone(),
             edge_type: p.edge_type.clone(),
             to_id: p.to.clone(),
             rationale: p.rationale,
+            confidence: Some(confidence),
+            evidence,
         };
         let path = add_edge(&self.root, options).map_err(|e| e.to_string())?;
         Ok(edge_written(&p.from, &p.edge_type, &p.to, &path))
@@ -590,6 +603,13 @@ impl LatticeServer {
             category: p.category,
             files: p.files,
             test_command: p.test_command,
+            url: p.url,
+            reliability: p
+                .reliability
+                .as_deref()
+                .map(|r| parse_enum("reliability", r))
+                .transpose()?,
+            citations: p.citations,
         };
         let path = edit_node(&self.root, options).map_err(|e| e.to_string())?;
         Ok(written(&p.id, &path))
@@ -611,6 +631,12 @@ impl LatticeServer {
             "requirement": p.requirement,
             "file": path.display().to_string()
         }))
+    }
+
+    fn context(&self, p: ContextParams) -> Result<Value, String> {
+        let bundle = crate::context::build_context(&self.root, &p.id, p.budget)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_value(bundle).map_err(|e| e.to_string())
     }
 
     fn plan(&self, p: PlanParams) -> Result<Value, String> {
@@ -638,8 +664,11 @@ impl LatticeServer {
         }))
     }
 
-    fn lint(&self) -> Result<Value, String> {
-        Ok(lint_lattice(&self.root).to_json(&[]))
+    fn lint(&self, p: LintParams) -> Result<Value, String> {
+        let mut options = LintOptions::from_config(&self.root);
+        options.quality |= p.quality;
+        options.strict = p.strict;
+        Ok(lint_lattice_with(&self.root, options).to_json(&[]))
     }
 
     fn health(&self, p: HealthParams) -> Result<Value, String> {
@@ -870,6 +899,14 @@ struct EdgeParams {
     to: String,
     #[serde(default)]
     rationale: Option<String>,
+    #[serde(default)]
+    confidence: Option<String>,
+    #[serde(default)]
+    evidence_excerpt: Option<String>,
+    #[serde(default)]
+    evidence_locator: Option<String>,
+    #[serde(default)]
+    inferred: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -886,6 +923,14 @@ struct ReplaceEdgeParams {
 struct BodyReplace {
     old: String,
     new: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct LintParams {
+    #[serde(default)]
+    quality: bool,
+    #[serde(default)]
+    strict: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -911,6 +956,12 @@ struct EditParams {
     files: Option<Vec<String>>,
     #[serde(default)]
     test_command: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    reliability: Option<String>,
+    #[serde(default)]
+    citations: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -928,6 +979,13 @@ struct VerifyParams {
 #[derive(Debug, Deserialize)]
 struct PlanParams {
     requirements: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ContextParams {
+    id: String,
+    #[serde(default)]
+    budget: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1029,6 +1087,12 @@ fn get_tools() -> Vec<Tool> {
             "Check for version drift in the knowledge graph. Identifies edges where \
              the target node version has changed since the edge was created.",
             make_schema(json!({}), vec![]),
+        ),
+        Tool::new(
+            "lattice_review",
+            "Record that a source or thesis was re-read and still holds. Sets reviewed_at \
+             only (no version bump) and clears its review-due warning in lattice_health.",
+            make_schema(json!({ "id": str_prop("Source or thesis ID") }), vec!["id"]),
         ),
         Tool::new(
             "lattice_resolve",
@@ -1293,13 +1357,18 @@ fn get_tools() -> Vec<Tool> {
         Tool::new(
             "lattice_add_edge",
             "Add a typed, version-bound edge between two existing nodes. If the same edge \
-             exists, its version binding and rationale are updated.",
+             exists, its version binding and rationale are updated. Evidence edges can carry a \
+             verbatim excerpt and locator.",
             make_schema(
                 json!({
                     "from": str_prop("Node ID the edge goes from"),
                     "edge_type": enum_prop("Edge type", crate::storage::EDGE_TYPES),
                     "to": str_prop("Node ID the edge goes to"),
-                    "rationale": str_prop("Why this edge exists")
+                    "rationale": str_prop("Why this edge exists"),
+                    "confidence": enum_prop("Provenance (default for agent-created edges: inferred)", &["asserted", "inferred", "ambiguous"]),
+                    "evidence_excerpt": str_prop("Verbatim excerpt from the target backing this edge (supported_by, challenges, validates)"),
+                    "evidence_locator": str_prop("Where the excerpt appears: section, page, URL fragment, or file:line"),
+                    "inferred": {"type": "boolean", "description": "The claim is inferred from the excerpt rather than stated by it"}
                 }),
                 vec!["from", "edge_type", "to"],
             ),
@@ -1352,7 +1421,10 @@ fn get_tools() -> Vec<Tool> {
                     "tags": list_prop("Replacement tags"),
                     "category": str_prop("New category"),
                     "files": list_prop("Replacement file list (implementations)"),
-                    "test_command": str_prop("New test command (implementations)")
+                    "test_command": str_prop("New test command (implementations)"),
+                    "url": str_prop("New URL (sources)"),
+                    "reliability": enum_prop("New reliability (sources)", &["peer_reviewed", "industry", "blog", "unverified"]),
+                    "citations": list_prop("Replacement citations (sources)")
                 }),
                 vec!["id"],
             ),
@@ -1382,10 +1454,31 @@ fn get_tools() -> Vec<Tool> {
             ),
         ),
         Tool::new(
+            "lattice_context",
+            "Focused context bundle for one requirement: its theses and their sources, the \
+             requirements it depends on, files bound by implementations that satisfy it, and \
+             warnings on that chain. Relationships are direct edges with any evidence excerpt. \
+             budget (approximate tokens) omits lower-priority items and lists their IDs. Read-only.",
+            make_schema(
+                json!({
+                    "id": str_prop("Requirement ID"),
+                    "budget": {"type": "integer", "description": "Approximate token budget"}
+                }),
+                vec!["id"],
+            ),
+        ),
+        Tool::new(
             "lattice_lint",
             "Check the lattice for structural issues: malformed YAML, broken edge references, \
-             orphan nodes, duplicate IDs, and PII. Read-only.",
-            make_schema(json!({}), vec![]),
+             orphan nodes, duplicate IDs, PII and credentials (errors). With quality, also flag \
+             vague requirement prose and missing acceptance criteria. Read-only.",
+            make_schema(
+                json!({
+                    "quality": {"type": "boolean", "description": "Also run requirement quality checks (prose, acceptance criteria)"},
+                    "strict": {"type": "boolean", "description": "With quality, also check draft requirements"}
+                }),
+                vec![],
+            ),
         ),
         Tool::new(
             "lattice_health",
@@ -1555,6 +1648,12 @@ impl LatticeServer {
             }
             "lattice_get" => self.get(&parse_args::<IdParams>(args)?.id),
             "lattice_drift" => self.drift(),
+            "lattice_review" => {
+                let id = parse_args::<IdParams>(args)?.id;
+                let node =
+                    crate::storage::review_node(&self.root, &id).map_err(|e| e.to_string())?;
+                Ok(json!({"id": node.id, "reviewed_at": node.reviewed_at, "version": node.version}))
+            }
             "lattice_resolve" => {
                 let p: ResolveParams = parse_args(args)?;
                 self.resolve_req(&p.id, &p.status, p.reason.as_deref())
@@ -1572,7 +1671,8 @@ impl LatticeServer {
             "lattice_edit" => self.edit(parse_args(args)?),
             "lattice_verify" => self.verify(parse_args(args)?),
             "lattice_plan" => self.plan(parse_args(args)?),
-            "lattice_lint" => self.lint(),
+            "lattice_context" => self.context(parse_args(args)?),
+            "lattice_lint" => self.lint(parse_args(args)?),
             "lattice_health" => self.health(parse_args(args)?),
             "lattice_assess" => self.assess(),
             "lattice_freshness" => self.freshness(parse_args(args)?),
@@ -1621,13 +1721,15 @@ mod tests {
     #[test]
     fn test_get_tools_returns_all_tools() {
         let names = tool_names();
-        assert_eq!(names.len(), 25);
+        assert_eq!(names.len(), 27);
         for expected in [
             "lattice_summary",
             "lattice_list",
             "lattice_get",
             "lattice_drift",
             "lattice_resolve",
+            "lattice_review",
+            "lattice_context",
             "lattice_add_requirement",
             "lattice_add_implementation",
             "lattice_refine",
@@ -1641,6 +1743,7 @@ mod tests {
             "lattice_edit",
             "lattice_verify",
             "lattice_plan",
+            "lattice_context",
             "lattice_lint",
             "lattice_health",
             "lattice_assess",

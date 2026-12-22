@@ -5,6 +5,7 @@
 //! with version-bound edges and drift detection.
 
 pub mod capture;
+pub mod context;
 pub mod diff;
 pub mod export;
 pub mod graph;
@@ -13,7 +14,9 @@ pub mod html_export;
 pub mod lint;
 pub mod mcp;
 pub mod push;
+pub mod quality;
 pub mod search;
+pub mod secrets;
 pub mod storage;
 pub mod types;
 pub mod update;
@@ -36,7 +39,9 @@ pub use health::{
     compute_health,
 };
 pub use html_export::{HtmlExportOptions, export_html};
-pub use lint::{LintReport, LintSeverity, fix_issues, lint_lattice};
+pub use lint::{
+    LintOptions, LintReport, LintSeverity, fix_issues, lint_lattice, lint_lattice_with,
+};
 pub use push::{PushDiff, PushDiffEntry, diff_result_to_push_diff, fetch_last_push_sha};
 #[cfg(feature = "vector-search")]
 pub use search::FastEmbedProvider;

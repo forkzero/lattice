@@ -11,29 +11,29 @@ meta:
   language: rust
   files:
   - path: src/mcp.rs
-    sha256: 936661ead621a51a6165a75858aa9e24162c6bb9e2c5aca06d322b64d8ff4a6e
+    sha256: 5ddb037c99132c55e1ec5a89d35ef2340fd047c3c2401e14296635fd207a9c11
   - path: src/storage.rs
-    sha256: f65201b2e1c99d13721c11478a01df6facf76a80ca0beb6b12f9e2fd404cbc05
+    sha256: ca6169d26e4e1576de7056d3f2d7e72aaa3ba557b2f3fe632dde60ec515d0128
   - path: src/capture.rs
-    sha256: 1671c63741c6a5be1844989e6c589af8f1b13de3da9624aca70641d942527f45
+    sha256: e1f0a6b0757301c5afa144e0b1d63ce23750f098e278b3fc3b928c8210800bc2
   - path: src/lint.rs
-    sha256: cbec1ad8865c375197e6934c043cdf76f30913b48c4dd8828e79a6cb6058f01b
+    sha256: 5a1e37efa36650751e0c971340ac9d880c256467e47fbad14ff687152775ad75
   - path: src/main.rs
-    sha256: a1f8da4b7aba0e5e6c0a09477a89a18a85edfa1f767c47c8f8437171dc69fee4
+    sha256: e79a30357fe85b783e08b94b66e2278f94486208ee17d97608e846d11c66b055
   - path: src/health.rs
-    sha256: e7b79d8d47de37c4feec55f50ec221b3b07beaba148de7e071a302ccf064f5d4
+    sha256: 75c2f7b5eb151d03e748f6cb136742eea7ba3c94b6643afb351728e5a717374d
   - path: tests/mcp_cli_consistency_test.rs
-    sha256: 644dc5983fb1e9c736a7ecb8db311fe0e9881b82115f559652f2f4ab9d191762
+    sha256: c3150fb6385c81d75f350a53f17129095c62f5214a542884100985379f23fd0a
   test_command: cargo test --test mcp_cli_consistency_test && cargo test --lib mcp
-  verified_at: 2026-12-13T19:45:20.216604351+00:00
+  verified_at: 2026-12-22T17:56:02.848054101+00:00
 edges:
   satisfies:
   - target: REQ-API-012
     version: 1.0.0
-    rationale: 'tests pass; files: src/health.rs, src/mcp.rs, tests/mcp_cli_consistency_test.rs'
+    rationale: tests pass
   - target: REQ-API-012-B
     version: 1.0.0
-    rationale: 'tests pass; files: src/health.rs, src/mcp.rs, tests/mcp_cli_consistency_test.rs'
+    rationale: tests pass
   - target: REQ-API-012-A
     version: 1.0.0
-    rationale: 'tests pass; files: src/health.rs, src/mcp.rs, tests/mcp_cli_consistency_test.rs'
+    rationale: tests pass

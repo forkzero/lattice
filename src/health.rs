@@ -4,11 +4,12 @@
 //! MCP server could not call them. Each returns a serializable report; the CLI
 //! renders text and exit codes, MCP returns the report as JSON.
 //!
-//! Linked requirements: REQ-API-012-A (library extraction for MCP parity).
+//! Linked requirements: REQ-API-012-A (library extraction for MCP parity),
+//! REQ-CORE-019 (review staleness).
 
 use crate::diff::run_git_lines;
 use crate::graph::build_node_index;
-use crate::lint::lint_lattice;
+use crate::lint::{count_secrets, lint_lattice};
 use crate::storage::{compute_file_sha256, load_config};
 use crate::types::{NodeIndex, NodeMeta, NodeType, Status};
 use serde::Serialize;
@@ -255,6 +256,134 @@ pub struct ChangePressure {
     pub total: usize,
 }
 
+/// Default review window for sources and theses (REQ-CORE-019).
+pub const DEFAULT_REVIEW_WINDOW_DAYS: i64 = 180;
+
+/// Theses that need a fresh look. Never more than a WARN, and computed only
+/// from timestamps and edges: stored confidence and status are untouched.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Staleness {
+    pub window_days: i64,
+    /// Not reviewed within the window (falls back to created_at).
+    pub unreviewed: Vec<String>,
+    /// Every supporting source is older than the window.
+    pub stale_sources: Vec<String>,
+    /// A challenges edge was added after the last review or validates edge.
+    pub challenged_since_review: Vec<String>,
+    pub total: usize,
+}
+
+/// Parse an RFC 3339 timestamp or a bare YYYY-MM-DD date.
+fn parse_ts(ts: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(ts)
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .ok()
+        .or_else(|| {
+            chrono::NaiveDate::parse_from_str(ts, "%Y-%m-%d")
+                .ok()
+                .and_then(|d| d.and_hms_opt(0, 0, 0))
+                .map(|d| d.and_utc())
+        })
+}
+
+fn last_reviewed(node: &crate::types::LatticeNode) -> Option<chrono::DateTime<chrono::Utc>> {
+    node.reviewed_at
+        .as_deref()
+        .and_then(parse_ts)
+        .or_else(|| parse_ts(&node.created_at))
+}
+
+/// Compute review staleness for all live theses as of `now`.
+pub fn compute_staleness(
+    index: &NodeIndex,
+    window_days: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Staleness {
+    let cutoff = now - chrono::Duration::days(window_days);
+    // Latest incoming challenges / validates timestamps per thesis.
+    let mut challenged: HashMap<&str, chrono::DateTime<chrono::Utc>> = HashMap::new();
+    let mut validated: HashMap<&str, chrono::DateTime<chrono::Utc>> = HashMap::new();
+    for node in index.values() {
+        let Some(edges) = &node.edges else { continue };
+        for (kind, map) in [
+            (&edges.challenges, &mut challenged),
+            (&edges.validates, &mut validated),
+        ] {
+            for e in kind.iter().flatten() {
+                if let Some(t) = e.created_at.as_deref().and_then(parse_ts) {
+                    let slot = map.entry(e.target.as_str()).or_insert(t);
+                    if t > *slot {
+                        *slot = t;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut st = Staleness {
+        window_days,
+        ..Default::default()
+    };
+    let mut theses: Vec<_> = index
+        .values()
+        .filter(|n| n.node_type == NodeType::Thesis)
+        .filter(|n| !matches!(n.status, Status::Deprecated | Status::Superseded))
+        .collect();
+    theses.sort_by(|a, b| a.id.cmp(&b.id));
+    for thesis in theses {
+        let reviewed = last_reviewed(thesis);
+        if reviewed.is_none_or(|r| r < cutoff) {
+            st.unreviewed.push(thesis.id.clone());
+        }
+        let sources: Vec<_> = thesis
+            .edges
+            .as_ref()
+            .and_then(|e| e.supported_by.as_ref())
+            .into_iter()
+            .flatten()
+            .filter_map(|e| index.get(&e.target))
+            .collect();
+        if !sources.is_empty()
+            && sources.iter().all(|s| {
+                let fresh = [
+                    s.reviewed_at.as_deref(),
+                    retrieved_at(s),
+                    Some(&s.created_at),
+                ]
+                .into_iter()
+                .flatten()
+                .filter_map(parse_ts)
+                .max();
+                fresh.is_none_or(|t| t < cutoff)
+            })
+        {
+            st.stale_sources.push(thesis.id.clone());
+        }
+        if let Some(c) = challenged.get(thesis.id.as_str()) {
+            let settled = [reviewed, validated.get(thesis.id.as_str()).copied()]
+                .into_iter()
+                .flatten()
+                .max();
+            if settled.is_none_or(|s| *c > s) {
+                st.challenged_since_review.push(thesis.id.clone());
+            }
+        }
+    }
+    let mut all: HashSet<&String> = HashSet::new();
+    all.extend(&st.unreviewed);
+    all.extend(&st.stale_sources);
+    all.extend(&st.challenged_since_review);
+    st.total = all.len();
+    st
+}
+
+fn retrieved_at(node: &crate::types::LatticeNode) -> Option<&str> {
+    match &node.meta {
+        Some(NodeMeta::Source(m)) => m.retrieved_at.as_deref(),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CodeImpact {
     pub total_files_changed: usize,
@@ -277,6 +406,10 @@ pub struct HealthReport {
     pub change_pressure: ChangePressure,
     pub code_impact: CodeImpact,
     pub lattice_staged: bool,
+    /// Credentials found in node content (REQ-LINT-005). Any finding is a FAIL.
+    pub secrets: usize,
+    /// Theses due for review (REQ-CORE-019). At most a WARN.
+    pub staleness: Staleness,
     /// Present only in strict mode.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lint: Option<LintSummary>,
@@ -358,19 +491,31 @@ pub fn compute_health(root: &Path, strict: bool) -> HealthReport {
         issues: lint_lattice(root).issues.len(),
     });
     let lint_issues = lint.as_ref().map_or(0, |l| l.issues);
+    let secrets = count_secrets(root);
+    let config = load_config(root);
+    let staleness = compute_staleness(
+        &index,
+        config
+            .review_window_days
+            .unwrap_or(DEFAULT_REVIEW_WINDOW_DAYS),
+        chrono::Utc::now(),
+    );
 
-    let threshold = load_config(root)
+    let threshold = config
         .freshness_threshold_hours
         .unwrap_or(DEFAULT_FRESHNESS_THRESHOLD_HOURS);
 
     // Strict: FAIL on diff-coupled staleness or lint issues; wall-clock staleness alone is WARN.
     // Normal: FAIL when pressure combines with another signal, or pressure is high.
-    let verdict = if (strict && (lint_issues > 0 || tracked > 0))
+    // Any credential in node content is a FAIL in both modes (REQ-LINT-005).
+    let verdict = if secrets > 0
+        || (strict && (lint_issues > 0 || tracked > 0))
         || (pressure > 0 && (tracked > 0 || freshness_gap_hours > threshold))
         || pressure > 3
     {
         Verdict::Fail
-    } else if tracked > 0 || freshness_gap_hours > threshold || pressure > 0 {
+    } else if tracked > 0 || freshness_gap_hours > threshold || pressure > 0 || staleness.total > 0
+    {
         Verdict::Warn
     } else {
         Verdict::Pass
@@ -393,6 +538,8 @@ pub fn compute_health(root: &Path, strict: bool) -> HealthReport {
             affected_files,
         },
         lattice_staged: git.lattice_staged,
+        staleness,
+        secrets,
         lint,
     }
 }
@@ -422,6 +569,126 @@ mod tests {
         assert!(report.lint.is_some());
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(json["verdict"], "PASS");
+    }
+
+    #[test]
+    fn test_health_fails_on_secret_in_node_body() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_lattice(root, false).unwrap();
+        crate::storage::add_source(
+            root,
+            crate::storage::AddSourceOptions {
+                id: "SRC-LEAK".to_string(),
+                title: "Leaky".to_string(),
+                body: "token ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789".to_string(),
+                url: None,
+                citations: None,
+                reliability: crate::types::Reliability::Unverified,
+                status: Status::Active,
+                created_by: "test".to_string(),
+                requested_by: None,
+            },
+        )
+        .unwrap();
+        let report = compute_health(root, false);
+        assert_eq!(report.secrets, 1);
+        assert_eq!(report.verdict, Verdict::Fail);
+    }
+
+    fn ts(s: &str) -> chrono::DateTime<chrono::Utc> {
+        parse_ts(s).unwrap()
+    }
+
+    fn write_node(root: &Path, dir: &str, yaml: &str) {
+        let d = root.join(".lattice").join(dir);
+        std::fs::create_dir_all(&d).unwrap();
+        let id = yaml.lines().next().unwrap().trim_start_matches("id: ");
+        std::fs::write(d.join(format!("{id}.yaml")), yaml).unwrap();
+    }
+
+    const THX_OLD: &str = "id: THX-OLD\ntype: thesis\ntitle: T\nbody: b\nstatus: active\nversion: 1.0.0\ncreated_at: '2026-01-01'\ncreated_by: test\nmeta:\n  category: technical\nedges:\n  supported_by:\n  - target: SRC-OLD\n    version: 1.0.0\n";
+    const SRC_OLD: &str = "id: SRC-OLD\ntype: source\ntitle: S\nbody: b\nstatus: active\nversion: 1.0.0\ncreated_at: '2026-01-01'\ncreated_by: test\nmeta:\n  reliability: blog\n";
+
+    #[test]
+    fn test_staleness_rules() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        write_node(root, "theses", THX_OLD);
+        write_node(root, "sources", SRC_OLD);
+        let index = build_node_index(root).unwrap();
+        let now = ts("2026-12-01T00:00:00Z");
+
+        let st = compute_staleness(&index, 180, now);
+        assert_eq!(st.unreviewed, vec!["THX-OLD"]);
+        assert_eq!(st.stale_sources, vec!["THX-OLD"]);
+        assert!(st.challenged_since_review.is_empty());
+        assert_eq!(st.total, 1);
+        // A wider window clears both.
+        assert_eq!(compute_staleness(&index, 400, now).total, 0);
+
+        // A recent review clears (a) but not (b); a challenge after the review
+        // trips (c); a later validates edge resets it.
+        let reviewed = THX_OLD.replace(
+            "created_by: test\n",
+            "created_by: test\nreviewed_at: '2026-11-01T00:00:00Z'\n",
+        );
+        write_node(root, "theses", &reviewed);
+        write_node(
+            root,
+            "implementations",
+            "id: IMP-X\ntype: implementation\ntitle: I\nbody: b\nstatus: active\nversion: 1.0.0\ncreated_at: '2026-01-01'\ncreated_by: test\nedges:\n  challenges:\n  - target: THX-OLD\n    version: 1.0.0\n    created_at: '2026-11-15T00:00:00Z'\n",
+        );
+        let index = build_node_index(root).unwrap();
+        let st = compute_staleness(&index, 180, now);
+        assert!(st.unreviewed.is_empty());
+        assert_eq!(st.stale_sources, vec!["THX-OLD"]);
+        assert_eq!(st.challenged_since_review, vec!["THX-OLD"]);
+
+        write_node(
+            root,
+            "implementations",
+            "id: IMP-Y\ntype: implementation\ntitle: I\nbody: b\nstatus: active\nversion: 1.0.0\ncreated_at: '2026-01-01'\ncreated_by: test\nedges:\n  validates:\n  - target: THX-OLD\n    version: 1.0.0\n    created_at: '2026-11-20T00:00:00Z'\n",
+        );
+        let index = build_node_index(root).unwrap();
+        assert!(
+            compute_staleness(&index, 180, now)
+                .challenged_since_review
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn test_staleness_warns_and_review_clears_it_without_other_changes() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_lattice(root, false).unwrap();
+        write_node(root, "theses", THX_OLD);
+        let fresh_src = SRC_OLD.replace(
+            "'2026-01-01'",
+            &format!("'{}'", chrono::Utc::now().format("%Y-%m-%d")),
+        );
+        write_node(root, "sources", &fresh_src);
+
+        let report = compute_health(root, false);
+        assert_eq!(report.staleness.unreviewed, vec!["THX-OLD"]);
+        assert_eq!(report.verdict, Verdict::Warn);
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["staleness"]["unreviewed"][0], "THX-OLD");
+
+        let path = crate::storage::find_node_path(root, "THX-OLD").unwrap();
+        let before: serde_yaml::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        crate::storage::review_node(root, "THX-OLD").unwrap();
+        let mut after: serde_yaml::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(after.get("reviewed_at").is_some());
+        after.as_mapping_mut().unwrap().remove("reviewed_at");
+        assert_eq!(before, after, "review must only add reviewed_at");
+
+        let report = compute_health(root, false);
+        assert_eq!(report.staleness.total, 0);
+        assert!(crate::storage::review_node(root, "REQ-NOPE").is_err());
     }
 
     #[test]

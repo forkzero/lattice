@@ -2,6 +2,9 @@
 //!
 //! Linked requirements: REQ-CLI-001 through REQ-CLI-005, REQ-CORE-009
 
+// The command catalog is one large json! literal.
+#![recursion_limit = "256"]
+
 use clap::{Parser, Subcommand};
 use colored::Colorize;
 use lattice::{
@@ -13,9 +16,9 @@ use lattice::{
     add_implementation, add_message, add_requirement, add_source, add_thesis, build_node_index,
     check_schema_version, edit_node, export_html, export_narrative, find_drift, find_lattice_root,
     find_node_path, fix_issues, format_diff_markdown, format_entry_text, generate_plan,
-    get_git_user, get_github_pages_url, init_lattice, lattice_diff, lint_lattice, load_all_nodes,
-    load_config, load_nodes_by_type, refine_requirement, remove_edge, replace_edge, resolve_node,
-    split_csv, verify_implementation,
+    get_git_user, get_github_pages_url, init_lattice, lattice_diff, load_all_nodes, load_config,
+    load_nodes_by_type, refine_requirement, remove_edge, replace_edge, resolve_node, split_csv,
+    verify_implementation,
 };
 use serde_json::json;
 use std::env;
@@ -204,9 +207,31 @@ enum Commands {
         #[arg(long)]
         test_command: Option<String>,
 
+        /// New URL (sources only)
+        #[arg(long)]
+        url: Option<String>,
+
+        /// New reliability: peer_reviewed, industry, blog, unverified (sources only)
+        #[arg(long)]
+        reliability: Option<String>,
+
+        /// Replacement comma-separated citations (sources only)
+        #[arg(long)]
+        citations: Option<String>,
+
         /// Validate input and show what would change without writing
         #[arg(long)]
         dry_run: bool,
+
+        /// Output format (text, json)
+        #[arg(short, long, default_value = "text")]
+        format: String,
+    },
+
+    /// Mark a source or thesis as reviewed and still valid (no version bump)
+    Review {
+        /// Source or thesis ID
+        id: String,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -392,9 +417,13 @@ enum Commands {
         #[arg(long)]
         fix: bool,
 
-        /// Exit with non-zero status on any issue (for CI)
+        /// Exit with non-zero status on any issue (for CI); with --quality, also check drafts
         #[arg(long)]
         strict: bool,
+
+        /// Also check requirement quality: vague prose and missing acceptance criteria
+        #[arg(long)]
+        quality: bool,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -439,6 +468,21 @@ enum Commands {
         requirements: Vec<String>,
     },
 
+    /// Focused context bundle for one requirement: its theses, sources,
+    /// dependencies, bound files and warnings, as direct edges
+    Context {
+        /// Requirement ID (e.g., REQ-CLI-001)
+        id: String,
+
+        /// Approximate token budget; lower-priority items are omitted and listed by ID
+        #[arg(long)]
+        budget: Option<usize>,
+
+        /// Output format (text, json)
+        #[arg(short, long, default_value = "text")]
+        format: String,
+    },
+
     /// Export to narrative, JSON, HTML, or GitHub Pages
     Export {
         /// Export format (narrative, json, html, pages)
@@ -464,6 +508,10 @@ enum Commands {
         /// Base URL for pages export (overrides auto-detected GitHub Pages URL)
         #[arg(long)]
         base_url: Option<String>,
+
+        /// JSON only: keep just edges that are asserted and carry an evidence excerpt
+        #[arg(long)]
+        evidence_only: bool,
     },
 
     /// Milestone knowledge capture — prefilter, nomination inbox, pre-push gate
@@ -740,6 +788,23 @@ enum AddCommands {
         /// Why this edge exists
         #[arg(long)]
         rationale: Option<String>,
+
+        /// Provenance: asserted (default), inferred, or ambiguous
+        #[arg(long)]
+        confidence: Option<String>,
+
+        /// Verbatim excerpt from the target that backs this edge
+        /// (supported_by, challenges, validates only)
+        #[arg(long)]
+        evidence_excerpt: Option<String>,
+
+        /// Where the excerpt appears: section, page, URL fragment, or file:line
+        #[arg(long, requires = "evidence_excerpt")]
+        evidence_locator: Option<String>,
+
+        /// The claim is inferred from the excerpt rather than stated by it
+        #[arg(long, requires = "evidence_excerpt")]
+        inferred: bool,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -1097,6 +1162,44 @@ fn print_health(report: &lattice::health::HealthReport) {
         for f in &impact.affected_files {
             println!("      {}", f.yellow());
         }
+    }
+
+    if report.secrets > 0 {
+        println!();
+        println!("  {}", "Secrets:".bold());
+        println!(
+            "    {}",
+            format!(
+                "{} possible credential(s) in node content — run lattice lint",
+                report.secrets
+            )
+            .red()
+        );
+    }
+
+    let st = &report.staleness;
+    if st.total > 0 {
+        println!();
+        println!(
+            "  {}",
+            format!("Review due ({}-day window):", st.window_days).bold()
+        );
+        for (label, ids) in [
+            ("not reviewed recently", &st.unreviewed),
+            ("all supporting sources old", &st.stale_sources),
+            ("challenged since last review", &st.challenged_since_review),
+        ] {
+            if !ids.is_empty() {
+                println!(
+                    "    {}",
+                    format!("{} {}: {}", ids.len(), label, ids.join(", ")).yellow()
+                );
+            }
+        }
+        println!(
+            "    {}",
+            "Re-read each and run lattice review <id> if it still holds".dimmed()
+        );
     }
 
     let lint_issues = report.lint.as_ref().map_or(0, |l| l.issues);
@@ -1603,6 +1706,38 @@ fn summarize_edges(edges: &lattice::types::Edges) -> Option<String> {
     }
 }
 
+/// One line per edge that carries evidence or a non-default confidence, with
+/// the excerpt and locator indented beneath it (REQ-CORE-016).
+fn edge_evidence_lines(edges: &lattice::types::Edges) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (edge_type, refs) in edges.typed_edges() {
+        for e in refs {
+            if e.evidence.is_none() && e.confidence.is_none() {
+                continue;
+            }
+            let confidence = e
+                .confidence
+                .map(|c| format!(" [{}]", format!("{:?}", c).to_lowercase()))
+                .unwrap_or_default();
+            lines.push(format!("  {} {}{}", edge_type, e.target, confidence));
+            if let Some(ev) = &e.evidence {
+                let stated = if ev.inferred {
+                    "inferred from"
+                } else {
+                    "states"
+                };
+                let locator = ev
+                    .locator
+                    .as_ref()
+                    .map(|l| format!(" ({})", l))
+                    .unwrap_or_default();
+                lines.push(format!("    {}: \"{}\"{}", stated, ev.excerpt, locator));
+            }
+        }
+    }
+    lines
+}
+
 fn build_command_catalog() -> serde_json::Value {
     let param = |name: &str, typ: &str, required: bool, desc: &str| -> serde_json::Value {
         json!({
@@ -1938,13 +2073,18 @@ fn build_command_catalog() -> serde_json::Value {
                     param("--edge-type / --type", "string", true, "Edge type: supported_by, derives_from, depends_on, satisfies, extends, reveals_gap_in, challenges, validates, conflicts_with, supersedes"),
                     param("--to", "string", true, "Target node ID (edge goes TO this node)"),
                     param("--rationale", "string", false, "Why this edge exists"),
+                    param("--confidence", "string", false, "Provenance: asserted (default), inferred, ambiguous"),
+                    param("--evidence-excerpt", "string", false, "Verbatim excerpt from the target backing this edge (supported_by, challenges, validates)"),
+                    param("--evidence-locator", "string", false, "Where the excerpt appears: section, page, URL fragment, or file:line"),
+                    param("--inferred", "bool", false, "The claim is inferred from the excerpt rather than stated by it"),
                     param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
                 ],
                 "output_schema_hint": "{ from, edge_type, to, rationale?, version }",
                 "examples": [
                     {"command": "lattice add edge --from IMP-CLI-001 --type reveals_gap_in --to REQ-CORE-005 --rationale 'Requirement does not specify timeout behavior'", "explanation": "During implementation, you discovered the requirement is underspecified. This feedback edge flags the gap."},
                     {"command": "lattice add edge --from IMP-CLI-001 --type validates --to THX-AGENT-NATIVE-TOOLS --rationale 'CLI confirms structured knowledge is queryable'", "explanation": "Working code confirmed a strategic thesis — positive feedback from implementation to strategy."},
-                    {"command": "lattice add edge --from IMP-CLI-001 --type challenges --to THX-PROSE-PRIMARY --rationale 'Agents prefer JSON over prose'", "explanation": "Implementation evidence contradicts a thesis — signals the thesis may need revision."}
+                    {"command": "lattice add edge --from IMP-CLI-001 --type challenges --to THX-PROSE-PRIMARY --rationale 'Agents prefer JSON over prose'", "explanation": "Implementation evidence contradicts a thesis — signals the thesis may need revision."},
+                    {"command": "lattice add edge --from THX-CONTEXT-INFRA --type supported_by --to SRC-CAFES --evidence-excerpt 'Your agent is only as good as its context' --evidence-locator 'title'", "explanation": "Cite the exact passage that backs a thesis, so citation support can be checked."}
                 ],
                 "related_commands": ["remove edge", "replace edge", "refine"]
             },
@@ -1979,6 +2119,19 @@ fn build_command_catalog() -> serde_json::Value {
                 "related_commands": ["add edge", "remove edge"]
             },
             {
+                "name": "review",
+                "description": "Record that a source or thesis was re-read and still holds. Sets reviewed_at only: no version bump, so no downstream drift. Clears the review-due warning in lattice health.",
+                "parameters": [
+                    param("id", "string", true, "Source or thesis ID"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ id, reviewed_at, version }",
+                "examples": [
+                    {"command": "lattice review THX-AGENT-NATIVE-TOOLS", "explanation": "The thesis was re-read against current evidence and still stands"}
+                ],
+                "related_commands": ["health", "edit", "get"]
+            },
+            {
                 "name": "resolve",
                 "description": "Set the resolution status of a requirement. Use after verifying an implementation satisfies it, or to mark it blocked/deferred/wontfix.",
                 "parameters": [
@@ -2009,6 +2162,9 @@ fn build_command_catalog() -> serde_json::Value {
                     param("--category", "string", false, "New category"),
                     param("--files", "string", false, "Comma-separated file paths (replaces existing, implementations only)"),
                     param("--test-command", "string", false, "Test command (implementations only)"),
+                    param("--url", "string", false, "Source URL (sources only)"),
+                    param("--reliability", "string", false, "peer_reviewed, industry, blog, unverified (sources only)"),
+                    param("--citations", "string", false, "Comma-separated citations, replacing existing (sources only)"),
                     param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
                 ],
                 "output_schema_hint": "{ id, title, version, changed_fields[] }",
@@ -2062,7 +2218,7 @@ fn build_command_catalog() -> serde_json::Value {
                     param("--acknowledge", "string", false, "Node ID to acknowledge drift on (re-snapshots edge versions)"),
                     param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
                 ],
-                "output_schema_hint": "{ drift_detected: bool, items: [{ node_id, edge_type, target_id, bound_version, current_version }] }",
+                "output_schema_hint": "{ drift_detected: bool, items: [{ node_id, edge_type, target_id, bound_version, current_version, confidence }] }",
                 "examples": [
                     {"command": "lattice drift", "explanation": "Check all edges for version drift — shows which nodes have stale bindings"},
                     {"command": "lattice drift --check --format json", "explanation": "Machine-readable drift check — exits non-zero if drift exists (useful in CI)"},
@@ -2072,17 +2228,19 @@ fn build_command_catalog() -> serde_json::Value {
             },
             {
                 "name": "lint",
-                "description": "Check lattice files for structural issues like missing fields, broken edges, or invalid references. Run as part of health checks or CI.",
+                "description": "Check lattice files for structural issues like missing fields, broken edges, or invalid references, plus PII and credentials (credentials are errors). --quality also flags vague requirement prose and missing acceptance criteria. Run as part of health checks or CI.",
                 "parameters": [
                     param("--fix", "bool", false, "Attempt to auto-fix fixable issues"),
-                    param("--strict", "bool", false, "Exit with non-zero status on any issue"),
+                    param("--strict", "bool", false, "Exit with non-zero status on any issue; with --quality, also check drafts"),
+                    param("--quality", "bool", false, "Also check requirement prose quality and acceptance criteria (or set quality_lint: true in config)"),
                     param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
                 ],
                 "output_schema_hint": "{ issues: [{ severity, node_id?, message, fixable }], total, fixable_count }",
                 "examples": [
                     {"command": "lattice lint", "explanation": "Check for structural issues across all lattice files"},
                     {"command": "lattice lint --fix", "explanation": "Auto-fix issues like missing config fields or malformed references"},
-                    {"command": "lattice lint --strict --format json", "explanation": "Strict mode for CI — exits non-zero on any issue"}
+                    {"command": "lattice lint --strict --format json", "explanation": "Strict mode for CI — exits non-zero on any issue"},
+                    {"command": "lattice lint --quality", "explanation": "Also score requirement prose and flag missing acceptance criteria"}
                 ],
                 "related_commands": ["drift", "summary", "freshness"]
             },
@@ -2173,6 +2331,21 @@ fn build_command_catalog() -> serde_json::Value {
                     {"command": "lattice plan REQ-CLI-001 REQ-CLI-002", "explanation": "Determine the implementation order for two requirements based on dependencies"}
                 ],
                 "related_commands": ["list", "get", "summary"]
+            },
+            {
+                "name": "context",
+                "description": "Assemble a focused context bundle for one requirement: the requirement, the theses it derives from and their sources, the requirements it depends on, files bound by implementations that satisfy it, and warnings (drift, contested or deprecated nodes, unverified dependencies). Relationships are listed as direct edges with any evidence excerpt. --budget trims lower-priority items and lists their IDs.",
+                "parameters": [
+                    param("id", "string", true, "Requirement ID"),
+                    param("--budget", "number", false, "Approximate token budget (~4 chars per token)"),
+                    param_s("--format", "-f", "string", false, "Output format: text, json (default: text)")
+                ],
+                "output_schema_hint": "{ requirement, warnings[], paths[{ from, edge_type, to, rationale?, evidence? }], theses[], dependencies[], sources[], files[{ path, implementation }], omitted[], budget?, estimated_tokens }",
+                "examples": [
+                    {"command": "lattice context REQ-CLI-032", "explanation": "Everything an agent needs to implement one requirement, without the rest of the graph"},
+                    {"command": "lattice context REQ-CLI-032 --budget 2000 -f json", "explanation": "Fit the bundle in ~2000 tokens; omitted node IDs are listed for lattice get"}
+                ],
+                "related_commands": ["get", "plan", "search"]
             },
             {
                 "name": "capture scan",
@@ -2311,7 +2484,8 @@ fn build_command_catalog() -> serde_json::Value {
                     param("--title", "string", false, "Document title (default: Lattice)"),
                     param("--include-internal", "bool", false, "Include nodes marked as internal"),
                     param("--output", "string", false, "Output directory for HTML/pages export"),
-                    param("--base-url", "string", false, "Base URL for pages export (overrides auto-detected GitHub Pages URL)")
+                    param("--base-url", "string", false, "Base URL for pages export (overrides auto-detected GitHub Pages URL)"),
+                    param("--evidence-only", "bool", false, "JSON only: keep just asserted edges that carry an evidence excerpt")
                 ],
                 "examples": [
                     {"command": "lattice export", "explanation": "Generate a narrative overview of the lattice for general audiences"},
@@ -2377,8 +2551,10 @@ fn command_to_name(cmd: &Commands) -> &'static str {
         Commands::Replace { .. } => "replace",
         Commands::List { .. } => "list",
         Commands::Resolve { .. } => "resolve",
+        Commands::Review { .. } => "review",
         Commands::Edit { .. } => "edit",
         Commands::Plan { .. } => "plan",
+        Commands::Context { .. } => "context",
         Commands::Drift { .. } => "drift",
         Commands::Get { .. } => "get",
         Commands::Export { .. } => "export",
@@ -3221,15 +3397,33 @@ fn run_command(command: Commands) {
                 edge_type,
                 to,
                 rationale,
+                confidence,
+                evidence_excerpt,
+                evidence_locator,
+                inferred,
                 format,
             } => {
                 let root = get_lattice_root();
+                let confidence = match confidence
+                    .map(|c| c.parse::<lattice::types::EdgeConfidence>())
+                    .transpose()
+                {
+                    Ok(c) => c,
+                    Err(e) => emit_error(&format, "invalid_confidence", &e),
+                };
+                let evidence = evidence_excerpt.map(|excerpt| lattice::types::EdgeEvidence {
+                    excerpt,
+                    locator: evidence_locator,
+                    inferred,
+                });
 
                 let options = AddEdgeOptions {
                     from_id: from.clone(),
                     edge_type: edge_type.clone(),
                     to_id: to.clone(),
                     rationale,
+                    confidence,
+                    evidence,
                 };
 
                 match add_edge(&root, options) {
@@ -3517,6 +3711,31 @@ fn run_command(command: Commands) {
             }
         }
 
+        Commands::Review { id, format } => {
+            let root = get_lattice_root();
+            match lattice::storage::review_node(&root, &id) {
+                Ok(node) => {
+                    let at = node.reviewed_at.unwrap_or_default();
+                    if is_json(&format) {
+                        println!(
+                            "{}",
+                            json!({"id": node.id, "reviewed_at": at, "version": node.version})
+                        );
+                    } else {
+                        println!(
+                            "{}",
+                            format!(
+                                "Reviewed {} at {} (version {} unchanged)",
+                                node.id, at, node.version
+                            )
+                            .green()
+                        );
+                    }
+                }
+                Err(e) => emit_error(&format, "review_error", &e.to_string()),
+            }
+        }
+
         Commands::Resolve {
             id,
             verified,
@@ -3607,11 +3826,16 @@ fn run_command(command: Commands) {
             category,
             files,
             test_command,
+            url,
+            reliability,
+            citations,
             dry_run,
             format,
         } => {
             let root = get_lattice_root();
             let tags = split_csv(tags);
+            let citations = split_csv(citations);
+            let reliability = reliability.map(|r| parse_reliability(&r));
             let files = split_csv(files);
             let status = status.map(|s| parse_status(&s));
             let priority = priority.map(|p| parse_priority(&p));
@@ -3663,6 +3887,9 @@ fn run_command(command: Commands) {
                 category,
                 files,
                 test_command,
+                url,
+                reliability,
+                citations,
             };
 
             match edit_node(&root, options) {
@@ -3683,6 +3910,20 @@ fn run_command(command: Commands) {
                     }
                 }
                 Err(e) => emit_error(&format, "edit_error", &e.to_string()),
+            }
+        }
+
+        Commands::Context { id, budget, format } => {
+            let root = get_lattice_root();
+            match lattice::context::build_context(&root, &id, budget) {
+                Ok(bundle) => {
+                    if is_json(&format) {
+                        print_json_sorted(&bundle);
+                    } else {
+                        print!("{}", lattice::context::render_text(&bundle));
+                    }
+                }
+                Err(e) => emit_error(&format, "context_error", &e.to_string()),
             }
         }
 
@@ -3753,6 +3994,7 @@ fn run_command(command: Commands) {
                                             "bound_version": i.bound_version,
                                             "current_version": i.current_version,
                                             "severity": format!("{:?}", i.severity).to_lowercase(),
+                                            "confidence": i.confidence,
                                         })
                                     })
                                     .collect();
@@ -3857,6 +4099,9 @@ fn run_command(command: Commands) {
                                 && let Some(summary) = summarize_edges(edges)
                             {
                                 println!("{}", summary.dimmed());
+                                for line in edge_evidence_lines(edges) {
+                                    println!("{}", line.dimmed());
+                                }
                             }
 
                             println!(
@@ -3885,14 +4130,31 @@ fn run_command(command: Commands) {
             include_internal,
             output,
             base_url,
+            evidence_only,
         } => {
             let root = get_lattice_root();
+
+            if evidence_only && format != "json" {
+                eprintln!(
+                    "{}",
+                    "Error: --evidence-only applies to --format json".red()
+                );
+                process::exit(1);
+            }
 
             if format == "json" {
                 match build_node_index(&root) {
                     Ok(index) => {
                         let config = load_config(&root);
-                        let nodes: Vec<_> = index.values().collect();
+                        let mut nodes: Vec<_> = index.into_values().collect();
+                        nodes.sort_by(|a, b| a.id.cmp(&b.id));
+                        if evidence_only {
+                            for node in &mut nodes {
+                                if let Some(edges) = &mut node.edges {
+                                    edges.retain_evidenced();
+                                }
+                            }
+                        }
                         let output = json!({
                             "project": config.project,
                             "description": config.description,
@@ -4296,10 +4558,14 @@ fn run_command(command: Commands) {
         Commands::Lint {
             fix,
             strict,
+            quality,
             format,
         } => {
             let root = get_lattice_root();
-            let report = lint_lattice(&root);
+            let mut options = lattice::LintOptions::from_config(&root);
+            options.quality |= quality;
+            options.strict = strict;
+            let report = lattice::lint_lattice_with(&root, options);
 
             if is_json(&format) {
                 let mut fixed_msgs = Vec::new();
@@ -5593,6 +5859,7 @@ mod tests {
                 target: "REQ-001".to_string(),
                 version: None,
                 rationale: None,
+                ..Default::default()
             }]),
             ..Default::default()
         };
@@ -5610,17 +5877,20 @@ mod tests {
                     target: "REQ-001".to_string(),
                     version: None,
                     rationale: None,
+                    ..Default::default()
                 },
                 EdgeReference {
                     target: "REQ-002".to_string(),
                     version: None,
                     rationale: None,
+                    ..Default::default()
                 },
             ]),
             challenges: Some(vec![EdgeReference {
                 target: "THX-001".to_string(),
                 version: None,
                 rationale: None,
+                ..Default::default()
             }]),
             ..Default::default()
         };

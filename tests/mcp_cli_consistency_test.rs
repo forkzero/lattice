@@ -40,11 +40,30 @@ fn load_node_yaml(dir: &Path, id: &str) -> serde_yaml::Value {
     panic!("Node {} not found in {}", id, lattice_dir.display());
 }
 
-/// Compare two YAML values, ignoring fields that naturally differ between
-/// CLI and MCP (created_at, created_by, requested_by).
-fn assert_nodes_equivalent(cli_node: &serde_yaml::Value, mcp_node: &serde_yaml::Value) {
-    let ignore_fields = ["created_at", "created_by", "requested_by"];
+/// Drop edge timestamps, which differ between two runs by construction.
+fn strip_edge_timestamps(node: &serde_yaml::Value) -> serde_yaml::Value {
+    let mut node = node.clone();
+    if let Some(edges) = node.get_mut("edges").and_then(|e| e.as_mapping_mut()) {
+        for (_, list) in edges.iter_mut() {
+            for edge in list.as_sequence_mut().into_iter().flatten() {
+                if let Some(m) = edge.as_mapping_mut() {
+                    m.remove("created_at");
+                }
+            }
+        }
+    }
+    node
+}
 
+/// Compare two YAML values, ignoring fields that naturally differ between
+/// CLI and MCP (timestamps, created_by, requested_by).
+fn assert_nodes_equivalent(cli_node: &serde_yaml::Value, mcp_node: &serde_yaml::Value) {
+    let ignore_fields = ["created_at", "reviewed_at", "created_by", "requested_by"];
+
+    let (cli_node, mcp_node) = (
+        strip_edge_timestamps(cli_node),
+        strip_edge_timestamps(mcp_node),
+    );
     let cli_map = cli_node.as_mapping().expect("CLI node should be a mapping");
     let mcp_map = mcp_node.as_mapping().expect("MCP node should be a mapping");
 
@@ -439,6 +458,8 @@ fn test_add_thesis_consistency() {
 
 #[test]
 fn test_add_edge_consistency() {
+    // MCP edges default to inferred (agent-created, REQ-CORE-016); the CLI
+    // states it explicitly so both write the same edge.
     assert_cli_mcp_same(
         &[SOURCE, THESIS, REQUIREMENT],
         &[
@@ -452,6 +473,8 @@ fn test_add_edge_consistency() {
             "THX-T-001",
             "--rationale",
             "Spec follows from the claim",
+            "--confidence",
+            "inferred",
         ],
         "lattice_add_edge",
         serde_json::json!({
@@ -459,6 +482,37 @@ fn test_add_edge_consistency() {
             "rationale": "Spec follows from the claim"
         }),
         &["REQ-T-001"],
+    );
+}
+
+#[test]
+fn test_add_evidence_edge_consistency() {
+    assert_cli_mcp_same(
+        &[SOURCE, THESIS],
+        &[
+            "add",
+            "edge",
+            "--from",
+            "THX-T-001",
+            "--edge-type",
+            "supported_by",
+            "--to",
+            "SRC-T-001",
+            "--confidence",
+            "asserted",
+            "--evidence-excerpt",
+            "the exact quote",
+            "--evidence-locator",
+            "section 2",
+            "--inferred",
+        ],
+        "lattice_add_edge",
+        serde_json::json!({
+            "from": "THX-T-001", "edge_type": "supported_by", "to": "SRC-T-001",
+            "confidence": "asserted", "evidence_excerpt": "the exact quote",
+            "evidence_locator": "section 2", "inferred": true
+        }),
+        &["THX-T-001"],
     );
 }
 
@@ -570,7 +624,7 @@ fn test_mcp_tools_cover_cli_catalog() {
 /// Read-only analysis tools must return exactly what the CLI prints as JSON,
 /// since both now come from `lattice::health` (REQ-API-012-A).
 #[test]
-fn test_health_assess_freshness_match_cli_json() {
+fn test_read_only_json_tools_match_cli() {
     let dir = TempDir::new().unwrap();
     init_lattice(dir.path());
     cli(dir.path(), SOURCE);
@@ -578,7 +632,33 @@ fn test_health_assess_freshness_match_cli_json() {
     cli(dir.path(), REQUIREMENT);
     cli(dir.path(), &["edit", "THX-T-001", "--status", "contested"]);
 
+    cli(
+        dir.path(),
+        &[
+            "add",
+            "edge",
+            "--from",
+            "THX-T-001",
+            "--edge-type",
+            "supported_by",
+            "--to",
+            "SRC-T-001",
+            "--evidence-excerpt",
+            "a quote",
+        ],
+    );
+
     for (cli_args, tool, args) in [
+        (
+            vec!["context", "REQ-T-001", "-f", "json"],
+            "lattice_context",
+            serde_json::json!({"id": "REQ-T-001"}),
+        ),
+        (
+            vec!["context", "REQ-T-001", "--budget", "40", "-f", "json"],
+            "lattice_context",
+            serde_json::json!({"id": "REQ-T-001", "budget": 40}),
+        ),
         (
             vec!["health", "--strict", "-f", "json"],
             "lattice_health",

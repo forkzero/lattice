@@ -2,13 +2,13 @@ id: REQ-CORE-016
 type: requirement
 title: Confidence-Tagged Edges with Provenance and Evidence Excerpts
 body: |-
-  Edges support an optional confidence field indicating provenance: asserted (human/agent explicitly created with evidence, weight 1.0), inferred (derived automatically from analysis, weight 0.8), or ambiguous (suspected but unconfirmed, weight 0.5). Drift detection prioritizes ambiguous edges for review. Export views can filter or highlight by confidence level. Default confidence for human-created edges is asserted; for agent-created edges is inferred.
+  Edges support an optional confidence field indicating provenance: asserted (human/agent explicitly created with evidence, weight 1.0), inferred (derived automatically from analysis, weight 0.8), or ambiguous (suspected but unconfirmed, weight 0.5). Drift detection prioritizes ambiguous edges for review. Export views can filter or highlight by confidence level. Default confidence for human-created edges is asserted; for agent-created edges is inferred. Edges carry no author, so the default is applied by entry point: MCP lattice_add_edge writes inferred unless told otherwise; the CLI writes nothing (read as asserted) unless --confidence is passed, so agents using the CLI should pass --confidence inferred.
 
   Evidence edges (supported_by, challenges, validates) additionally support an optional evidence record: a short verbatim excerpt from the cited node and a locator (section, page, URL fragment, or file:line) identifying where it appears, plus a stated/inferred flag that distinguishes a claim the source states directly from one the author inferred from it. lattice add edge and the MCP add_edge tool accept --evidence-excerpt, --evidence-locator and --inferred. lattice get shows the evidence under each edge.
 
-  Acceptance: an edge created with evidence round-trips through YAML, get (text and JSON) and MCP; edges without evidence remain valid; export can filter to edges whose confidence is asserted and that carry evidence.
+  Acceptance: an edge created with evidence round-trips through YAML, get (text and JSON) and MCP; edges without evidence remain valid; export can filter to edges whose confidence is asserted and that carry evidence (lattice export -f json --evidence-only).
 status: active
-version: 1.0.1
+version: 1.0.3
 created_at: 2026-04-06T02:35:49.461562441+00:00
 created_by: agent:mcp-2026-04-06
 requested_by: Claude <noreply@anthropic.com>
@@ -17,6 +17,10 @@ category: CORE
 tags:
 - research-inspired
 - gh-issue-24
+resolution:
+  status: verified
+  resolved_at: 2026-12-22T17:37:24.731903142+00:00
+  resolved_by: agent:claude-2026-12-22
 edges:
   derives_from:
   - target: THX-BIDIRECTIONAL-FLOW

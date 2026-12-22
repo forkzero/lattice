@@ -452,6 +452,7 @@ pub fn accept(
                     edge_type: edge_type.to_string(),
                     to_id: to_id.to_string(),
                     rationale: nom.rationale.clone().or_else(|| Some(nom.body.clone())),
+                    ..Default::default()
                 },
             )
             .map_err(|e| e.to_string())?;
@@ -546,6 +547,7 @@ mod tests {
 
     fn impl_node(id: &str, files: &[&str], satisfies: &[&str]) -> LatticeNode {
         LatticeNode {
+            reviewed_at: None,
             id: id.to_string(),
             node_type: NodeType::Implementation,
             title: id.to_string(),
@@ -584,6 +586,7 @@ mod tests {
                             target: t.to_string(),
                             version: Some("1.0.0".to_string()),
                             rationale: None,
+                            ..Default::default()
                         })
                         .collect(),
                 ),

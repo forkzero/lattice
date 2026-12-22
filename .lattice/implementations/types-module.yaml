@@ -14,8 +14,8 @@ meta:
     functions:
     - LatticeNode::all_edges
     - EdgeReference::version_or_default
-    sha256: b5e84a376241051c0cdf7a457701c99e69d47be8554a939287dff53794841271
-  verified_at: 2026-11-21T14:58:23.958445+00:00
+    sha256: 8a159df866dae724aa70dc8994b3527dd792b9f1efc9bc92a7fa50295b644f02
+  verified_at: 2026-12-22T17:56:02.379683565+00:00
 edges:
   satisfies:
   - target: REQ-CORE-001
@@ -23,16 +23,16 @@ edges:
     rationale: tests pass
   - target: REQ-CORE-002
     version: 1.0.0
-    rationale: Defines typed directed edges (supports, derives, depends_on, etc.)
+    rationale: tests pass
   - target: REQ-CORE-003
     version: 1.0.0
-    rationale: EdgeReference carries version field for version-bound edges
+    rationale: tests pass
   - target: REQ-CORE-006
     version: 1.0.0
-    rationale: Version field on LatticeNode uses MAJOR.MINOR.PATCH
+    rationale: tests pass
   - target: REQ-CORE-007
     version: 1.0.0
-    rationale: LatticeNode has title and body fields as required
+    rationale: tests pass
   - target: REQ-CORE-011
     version: 1.0.0
-    rationale: EdgeReference::version_or_default provides default version
+    rationale: tests pass

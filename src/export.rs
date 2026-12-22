@@ -450,6 +450,7 @@ mod tests {
 
     fn make_thesis(id: &str, title: &str, body: &str) -> LatticeNode {
         LatticeNode {
+            reviewed_at: None,
             id: id.to_string(),
             node_type: NodeType::Thesis,
             title: title.to_string(),
@@ -477,6 +478,7 @@ mod tests {
         resolution: Option<Resolution>,
     ) -> LatticeNode {
         LatticeNode {
+            reviewed_at: None,
             id: id.to_string(),
             node_type: NodeType::Requirement,
             title: title.to_string(),
@@ -514,6 +516,7 @@ mod tests {
                             target: t.to_string(),
                             version: Some("1.0.0".to_string()),
                             rationale: None,
+                            ..Default::default()
                         })
                         .collect(),
                 ),
@@ -521,6 +524,7 @@ mod tests {
             })
         };
         LatticeNode {
+            reviewed_at: None,
             id: id.to_string(),
             node_type: NodeType::Implementation,
             title: title.to_string(),

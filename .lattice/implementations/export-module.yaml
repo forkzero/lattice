@@ -1,11 +1,8 @@
 id: IMP-EXPORT-001
 type: implementation
 title: Narrative Export (export.rs)
-body: >
-  Generates markdown narratives from lattice data for three audiences:
-  investor (strategic thesis + research support + progress), contributor
-  (open requirements by priority + acceptance criteria), and overview
-  (why/what/progress summary). Also supports JSON export of full node index.
+body: |
+  Generates markdown narratives from lattice data for three audiences: investor (strategic thesis + research support + progress), contributor (open requirements by priority + acceptance criteria), and overview (why/what/progress summary). Also supports JSON export of full node index.
 status: active
 version: 1.0.0
 created_at: 2026-02-04T21:00:00.000000+00:00
@@ -13,17 +10,19 @@ created_by: agent:claude-opus-4.5-2026-02-04
 meta:
   language: rust
   files:
-    - path: src/export.rs
-      functions:
-        - export_narrative
-        - generate_investor_narrative
-        - generate_contributor_narrative
-        - generate_overview_narrative
+  - path: src/export.rs
+    functions:
+    - export_narrative
+    - generate_investor_narrative
+    - generate_contributor_narrative
+    - generate_overview_narrative
+    sha256: 6304fbcedb77234efdc418ed6894f934873ecbbaaeb52b11f2060f0e04d10a46
+  verified_at: 2026-12-22T17:56:02.726318413+00:00
 edges:
   satisfies:
-    - target: REQ-CORE-008
-      version: 1.0.0
-      rationale: Exports lattice to markdown views
-    - target: REQ-CORE-009
-      version: 1.0.0
-      rationale: Audience-specific narrative generation
+  - target: REQ-CORE-008
+    version: 1.0.0
+    rationale: tests pass
+  - target: REQ-CORE-009
+    version: 1.0.0
+    rationale: tests pass

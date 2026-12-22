@@ -23,8 +23,8 @@ meta:
     - find_node_path
     - find_lattice_root
     - get_git_user
-    sha256: f65201b2e1c99d13721c11478a01df6facf76a80ca0beb6b12f9e2fd404cbc05
-  verified_at: 2026-12-13T18:29:45.350375903+00:00
+    sha256: ca6169d26e4e1576de7056d3f2d7e72aaa3ba557b2f3fe632dde60ec515d0128
+  verified_at: 2026-12-22T17:56:02.488182787+00:00
 edges:
   satisfies:
   - target: REQ-CORE-004
